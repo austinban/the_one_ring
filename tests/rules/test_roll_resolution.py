@@ -164,8 +164,13 @@ class TestResolutionMatrix:
 
     def test_r5b_magical_success_ignores_favoured_and_miserable(self) -> None:
         result = roll(
-            RollRequest(rating=1, target_number=99, magical_success=True,
-                        favoured_sources=("f",), eye_is_auto_failure=True),
+            RollRequest(
+                rating=1,
+                target_number=99,
+                magical_success=True,
+                favoured_sources=("f",),
+                eye_is_auto_failure=True,
+            ),
             feats=[],
             successes=[2],
         )

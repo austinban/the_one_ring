@@ -91,6 +91,10 @@ class Hero:
     #: Days until a Severe injury mends (``07.7``).
     injury_days: int = 0
     dying: bool = False
+    #: Each hero may receive a successful First Aid only once (``08.8``; core rules p. 101).
+    first_aid_received: bool = False
+    #: Campaign day of the last failed First Aid; it can't be retried until a day has passed.
+    first_aid_failed_day: int | None = None
 
     conditions: ConditionSet = field(default_factory=ConditionSet)
 

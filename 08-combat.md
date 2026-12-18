@@ -370,6 +370,13 @@ Success icon**, to a minimum of 1 day. Pattern P3: `result.magnitude(1)`.
 * A **failed** HEALING roll cannot be retried until at least a day has passed — the failure
   is not immediately apparent.
 
+Implemented as `tor.rules.resources.first_aid(patient, roll, today=…)`, where `roll` is a
+HEALING roll made with `RollPurpose.FIRST_AID` and `today` is the campaign day. The hero
+records `first_aid_received` and `first_aid_failed_day`. Interpretation: the one-day wait
+after a failure applies to treating an injury, not to saving a **Dying** hero, who has about
+an hour (`8.9`); several attempts within that hour are allowed. Saving a Dying hero counts
+as their one successful First Aid.
+
 ## 8.9 Dying
 
 A hero is Dying if Wounded twice, if the severity roll came up on the eye, or from certain

@@ -65,6 +65,7 @@ class EventKind(StrEnum):
     HERO_UNCONSCIOUS = "hero_unconscious"
     HERO_DYING = "hero_dying"
     WOUND_HEALED = "wound_healed"
+    FIRST_AID_RESOLVED = "first_aid_resolved"
     RESTED = "rested"
     FELLOWSHIP_SPENT = "fellowship_spent"
 

@@ -589,7 +589,10 @@ class TestLoadCapacity:
     def test_moving_treasure_onto_your_back_can_exceed_capacity(self) -> None:
         hero = make_hero(treasure=TreasureHoldings(carried=20, on_mounts=10))
         events = move_treasure(
-            hero, 10, origin=TreasurePlace.ON_MOUNTS, destination=TreasurePlace.CARRIED,
+            hero,
+            10,
+            origin=TreasurePlace.ON_MOUNTS,
+            destination=TreasurePlace.CARRIED,
             ctx=make_ctx(hero),
         )
         assert EventKind.LOAD_CAPACITY_EXCEEDED in kinds(events)
@@ -597,7 +600,10 @@ class TestLoadCapacity:
     def test_caching_never_trips_it(self) -> None:
         hero = make_hero(treasure=TreasureHoldings(carried=30))
         events = move_treasure(
-            hero, 10, origin=TreasurePlace.CARRIED, destination=TreasurePlace.CACHED,
+            hero,
+            10,
+            origin=TreasurePlace.CARRIED,
+            destination=TreasurePlace.CACHED,
             ctx=make_ctx(hero),
         )
         assert EventKind.LOAD_CAPACITY_EXCEEDED not in kinds(events)

@@ -56,6 +56,7 @@ from tor.model.conditions import TreasureHoldings
 from tor.model.gear import ArmourInstance, Gear, ShieldInstance, WeaponInstance
 from tor.model.hero import Hero
 from tor.model.ids import EffectId, HeroId
+from tor.rolls import RollPurpose, RollResult
 from tor.rules.context import GearIndex, RulesContext
 
 __all__ = [
@@ -647,6 +648,75 @@ def advance_injury_recovery(hero: Hero, *, days: int = 1, ctx: RulesContext) -> 
         events.append(Event(kind=EventKind.WOUND_HEALED, actor=hero.id, payload={"days": before}))
     events += recompute_conditions(hero, ctx=ctx)
     return events
+
+
+#: Days a saved Dying hero adds to their mending time, if Wounded (``08.9``; p. 101).
+DYING_SAVED_EXTRA_DAYS = 10
+
+
+def first_aid(patient: Hero, roll: RollResult, *, today: int, ctx: RulesContext) -> list[Event]:
+    """Apply a HEALING roll made as First Aid to ``patient`` (``08.8``, ``08.9``; p. 101).
+
+    ``roll`` is the already-resolved HEALING roll, made with ``RollPurpose.FIRST_AID`` by
+    the patient (if conscious) or a companion. ``today`` is the campaign day number, which
+    is how the one-day wait after a failure is enforced.
+
+    Two cases:
+
+    * **Dying.** A success saves them: they wake at 1 Endurance, and if Wounded add ten
+      days to the mending time less what the roll removed (1 plus 1 per icon). It counts
+      as their one successful First Aid. A failure changes nothing here; the hour-long
+      clock that kills them lives in the session layer. The day-long wait after a failed
+      roll is *not* applied to a Dying hero: p. 101 states it for treating an injury, and
+      a Dying hero has about an hour, not a day (EC-006 in the host project).
+    * **Wounded with a Severe injury.** A success cuts the injury by 1 day plus 1 per
+      icon, to a minimum of 1 day. A hero may receive only one successful First Aid, and a
+      failed roll can't be retried until at least a day has passed.
+    """
+    if roll.request.purpose is not RollPurpose.FIRST_AID or str(roll.request.ability) != "healing":
+        raise RuleViolation(
+            "First Aid is a HEALING roll made with RollPurpose.FIRST_AID",
+            rule_reference="first_aid_roll",
+        )
+    removed = roll.magnitude(1)  # pattern P3: 1, plus 1 per icon; 0 on failure
+    payload: dict[str, Any] = {"succeeded": roll.succeeded, "today": today}
+
+    if patient.dying:
+        if roll.succeeded:
+            patient.dying = False
+            patient.first_aid_received = True
+            patient.endurance = max(patient.endurance, WAKES_AT_ENDURANCE)
+            if patient.conditions.wounded:
+                patient.injury_days += max(0, DYING_SAVED_EXTRA_DAYS - removed)
+        payload |= {"case": "dying", "saved": roll.succeeded, "injury_days": patient.injury_days}
+        events = [Event(kind=EventKind.FIRST_AID_RESOLVED, actor=patient.id, payload=payload)]
+        return events + recompute_conditions(patient, ctx=ctx)
+
+    if not (patient.conditions.wounded and patient.injury_days > 0):
+        raise RuleViolation(
+            f"{patient.id!r} has no Severe injury for First Aid to treat",
+            rule_reference="first_aid_target",
+        )
+    if patient.first_aid_received:
+        raise RuleViolation(
+            f"{patient.id!r} has already received a successful First Aid",
+            rule_reference="first_aid_once",
+        )
+    if patient.first_aid_failed_day is not None and today - patient.first_aid_failed_day < 1:
+        raise RuleViolation(
+            "a failed First Aid can't be retried until at least a day has passed",
+            rule_reference="first_aid_retry",
+        )
+
+    before = patient.injury_days
+    if roll.succeeded:
+        patient.injury_days = max(1, before - removed)
+        patient.first_aid_received = True
+        patient.first_aid_failed_day = None
+    else:
+        patient.first_aid_failed_day = today
+    payload |= {"case": "injury", "days_before": before, "days_after": patient.injury_days}
+    return [Event(kind=EventKind.FIRST_AID_RESOLVED, actor=patient.id, payload=payload)]
 
 
 # ----------------------------------------------------------------------------------
