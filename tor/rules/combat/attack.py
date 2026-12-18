@@ -341,6 +341,8 @@ class AttackDeclaration:
     shield_doubled: bool = False
     #: ``12.2``: an adversary may spend a drive point for ``+1d``.
     spend_drive: int = 0
+    #: p. 143: an adversary **target** may spend drive for ``+1d`` on its PROTECTION roll.
+    target_spend_drive: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,7 +442,10 @@ def roll_attack(
     penalty += max(0, -level)
     state.consume_next_attack_interference(attacker, target)
 
-    weary = flags.weary or (attacker.is_hero and attacker.hero.conditions.weary)
+    # p. 143: a creature without Hate or Resolve is Weary (checked as the round begins, 12.2).
+    weary = flags.weary or (
+        attacker.hero.conditions.weary if attacker.is_hero else attacker.adversary.weary_this_round
+    )
     request = build_request(
         attacker.actor,
         decl.form.proficiency,
@@ -618,7 +623,7 @@ def resolve_attack(
     applied, feat_shift, loss = _spend_icons(state, attacker, target, attack, plan, budget, ctx=ctx)
     pierced = _piercing_blow(attacker, target, attack.roll, decl.form, feat_shift, ctx=ctx)
 
-    intercept = _intercept_damage(target, loss, ctx=ctx)
+    intercept = _intercept_damage(target, loss, ctx=ctx, form=decl.form)
     if intercept is not None:
         pierced = pierced or bool(intercept.payload.get("piercing_blow"))
 
@@ -626,7 +631,16 @@ def resolve_attack(
     if knockback:
         loss = -(-loss // 2)  # halved, rounding up (08.12)
 
-    protection = _protection(attacker, target, attack.roll, decl.form, pierced, ctx=ctx, rng=rng)
+    protection = _protection(
+        attacker,
+        target,
+        attack.roll,
+        decl.form,
+        pierced,
+        ctx=ctx,
+        rng=rng,
+        spend_drive=decl.target_spend_drive,
+    )
     wound = None
     if protection is not None and protection.wounded:
         wound = _wound(target, decl.form, ctx=ctx, rng=rng, table=severity_table, attacker=attacker)
@@ -833,6 +847,7 @@ def _protection(
     *,
     ctx: RulesContext,
     rng: Randomness,
+    spend_drive: int = 0,
 ) -> ProtectionOutcome | None:
     """The PROTECTION roll (``08.7``). ``None`` when no Piercing Blow was scored.
 
@@ -875,7 +890,7 @@ def _protection(
                 if (
                     grant.get("ill_favoured")
                     and not attacker.is_hero
-                    and cost <= attacker.adversary.total_drive
+                    and attacker.adversary.can_spend(cost)
                 ):
                     attacker.adversary.spend_drive(cost)
                     ill_favoured.append(str(contribution.source))
@@ -892,18 +907,23 @@ def _protection(
         return ProtectionOutcome(wounded=True, roll=None, automatic=True)
 
     armour, modifier, favoured, condition_immune = _protection_profile(target, ctx=ctx)
-    weary = (
-        target.is_hero
-        and target.hero.conditions.weary
-        and not target.hero.conditions.heartened  # a song (15.8)
-        and not condition_immune
-    )
+    if target.is_hero:
+        weary = (
+            target.hero.conditions.weary
+            and not target.hero.conditions.heartened  # a song (15.8)
+            and not condition_immune
+        )
+    else:
+        weary = target.adversary.weary_this_round and not condition_immune
+        if spend_drive:
+            target.adversary.spend_drive(spend_drive)
     miserable = target.is_hero and target.hero.conditions.miserable and not condition_immune
     request = RollRequest(
         rating=armour,
         target_number=target_number,
         favoured_sources=tuple(favoured),
         ill_favoured_sources=tuple(ill_favoured),
+        bonus_dice=0 if target.is_hero else spend_drive,
         weary=weary,
         eye_is_auto_failure=miserable,
         icon_inverted=not target.is_hero and target.adversary.template.icon_inverted,
@@ -1014,7 +1034,7 @@ def _wound(
 
 
 def _intercept_damage(
-    target: Combatant, loss: int, *, ctx: RulesContext
+    target: Combatant, loss: int, *, ctx: RulesContext, form: AttackForm | None = None
 ) -> ActionContribution | None:
     """``DAMAGE_INTERCEPT`` (``12.6``), fired **before** the Endurance change is applied.
 
@@ -1025,14 +1045,19 @@ def _intercept_damage(
     """
     if target.is_hero or loss < target.adversary.endurance:
         return None
+    # p. 154: Deathless fails entirely against a weapon wrought for the bane of the creature.
+    banes = frozenset() if form is None or form.instance is None else form.instance.banes
+    baned = bool(banes & target.adversary.template.creature_types)
     hook_ctx = ctx.hook_context(Hook.DAMAGE_INTERCEPT, target.actor, loss=loss)
     for contribution in ctx.bus(target.ref).collect(Hook.DAMAGE_INTERCEPT, hook_ctx):
         if not isinstance(contribution, ActionContribution):
             continue
         if contribution.payload.get("trigger") != "would_reach_zero":
             continue
+        if baned and contribution.payload.get("bane_suppressed"):
+            continue
         cost = int(contribution.payload.get("cost", 0))
-        if cost > target.adversary.total_drive:
+        if not target.adversary.can_spend(cost):
             continue
         target.adversary.spend_drive(cost)
         return ActionContribution(
@@ -1059,7 +1084,7 @@ def _intercept_wound(target: Combatant, form: AttackForm, *, ctx: RulesContext) 
         if not isinstance(contribution, ActionContribution):
             continue
         cost = int(contribution.payload.get("cost", 1))
-        if cost > target.adversary.total_drive:
+        if not target.adversary.can_spend(cost):
             continue
         target.adversary.spend_drive(cost)
         return contribution.source

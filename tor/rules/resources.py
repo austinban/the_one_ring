@@ -851,7 +851,12 @@ def resolve_rest(
 
         hero_kind = effective[hero.id]
         hook, contributions = collected[hero.id]
-        base = _base_recovery(hero, hero_kind)
+        # Tough as Old Tree-roots (p. 86): STRENGTH counts double for rest recovery.
+        double = any(
+            isinstance(c, FlagContribution) and c.flag == "double_strength" and c.value
+            for c in contributions
+        )
+        base = _base_recovery(hero, hero_kind, strength_factor=2 if double else 1)
         bus = ctx.bus(hero.id)
         hook_ctx = ctx.hook_context(hook, hero, rest_kind=str(hero_kind))
         endurance = max(0, bus.apply_numeric(hook, hook_ctx, base).value) + company_bonus
@@ -888,13 +893,14 @@ def _counts_as_prolonged(hero: Hero, *, ctx: RulesContext) -> bool:
     return converted
 
 
-def _base_recovery(hero: Hero, kind: RestKind) -> int:
+def _base_recovery(hero: Hero, kind: RestKind, *, strength_factor: int = 1) -> int:
     """``07.6``'s two tables, before any hook."""
     wounded = hero.conditions.wounded
+    strength = hero.attributes.strength * strength_factor
     if kind is RestKind.SHORT:
-        return 0 if wounded else hero.attributes.strength
+        return 0 if wounded else strength
     if wounded:
-        return hero.attributes.strength
+        return strength
     return hero.max_endurance.value - hero.endurance
 
 

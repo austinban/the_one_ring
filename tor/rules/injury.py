@@ -154,6 +154,9 @@ class RiskDeclaration:
     level: RiskLevel
     warning: str = ""
     acknowledged: bool = False
+    #: p. 131: Success with Woe is the Loremaster's to offer. ``False`` makes a Standard
+    #: failure a plain failure, with nothing on the table.
+    offer_woe: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +238,8 @@ def resolve_risky_roll(
         return RiskOutcome(roll=roll, shape=FailureShape.SIMPLE)
 
     if declaration.level is RiskLevel.STANDARD:
+        if not declaration.offer_woe:
+            return RiskOutcome(roll=roll, shape=FailureShape.SIMPLE)
         return RiskOutcome(roll=roll, shape=FailureShape.WOE_OFFERED, woe_available=True)
     if declaration.level is RiskLevel.HAZARDOUS:
         return RiskOutcome(roll=roll, shape=FailureShape.FAILURE_WITH_WOE)

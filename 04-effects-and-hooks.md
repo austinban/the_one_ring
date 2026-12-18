@@ -161,9 +161,9 @@ only on confirmation. Never auto-fire it.
 | `ON_PIERCING_BLOW` | Fierce Shot (ranged Piercing Blow ⇒ target's PROTECTION Ill-favoured); Foe-slaying |
 | `ON_KILL` | Cleaving (immediately attack a second engaged adversary) |
 | `MODIFY_WOUND_SEVERITY_ROLL` | Tough as old tree-roots (roll two Feat dice, keep better); Deadly Wound (Ill-favoured) |
-| `ON_WOUND_RECEIVED` | High Destiny (survive a deadly Wound once, then +2 max Hope) |
+| `ON_WOUND_RECEIVED` | High Destiny (survive a deadly Wound once, Wounded but alive, then +1 max Hope; p. 82) |
 | `ON_ROUND_START` / `ON_ROUND_END` | Hate Sunlight; Fear of Fire; Craven |
-| `ON_COMBAT_END` | Defiance (recover Endurance equal to HEART or VALOUR, whichever is higher, if not Wounded or Miserable) |
+| `ON_COMBAT_END` | Defiance (recover Endurance equal to HEART or WISDOM if not Wounded or Miserable; p. 87, EC-058 takes the higher) |
 | `STANCE_OPTIONS` | Small Folk (may take Rearward with only one companion in close combat) |
 | `SECONDARY_ACTION_OPTIONS` | the several Cultural Virtues that convert a specific combat task into a secondary action in a specific stance |
 | `OPENING_VOLLEY_COUNT` | Hollow Steel (always one extra opening volley) |
@@ -174,7 +174,7 @@ only on confirmation. Never auto-fire it.
 | Hook | Purpose |
 |---|---|
 | `MODIFY_FATIGUE_GAIN` | Cram (1 less per event); Endurance of the Ranger (never gain Fatigue, conditionally) |
-| `MODIFY_JOURNEY_EVENT_ROLL` | Memory of Ancient Days (resolve as if in a Border Land); Ponder Storied and Figured Maps (+1 shift) |
+| `MODIFY_JOURNEY_EVENT_ROLL` | Memory of Ancient Days (a Wild Land rolls as a Border Land, a Dark Land as a Wild Land; p. 85); Ponder Storied and Figured Maps (+1 shift) |
 | `JOURNEY_ROLE_LIMITS` | Ways of the Wild (may always cover more than one role) |
 | `ON_JOURNEY_END` | — |
 

@@ -182,6 +182,16 @@ class TestRiskLevels:
         assert outcome.shape is FailureShape.WOE_OFFERED
         assert outcome.woe_available
 
+    def test_the_loremaster_may_withhold_the_woe(self) -> None:
+        # p. 131: "at the Loremaster's discretion" — a plain failure is also legal.
+        outcome = resolve_risky_roll(
+            RollRequest(rating=1, target_number=20),
+            RiskDeclaration(RiskLevel.STANDARD, offer_woe=False),
+            ScriptedRandomness(feats=[1], successes=[1]),
+        )
+        assert outcome.shape is FailureShape.SIMPLE
+        assert not outcome.woe_available
+
     def test_a_hazardous_failure_carries_woe(self) -> None:
         outcome = resolve_risky_roll(
             RollRequest(rating=1, target_number=20),

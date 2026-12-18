@@ -180,8 +180,8 @@ The three culture constants are content-pack data (`05.2`), not engine constants
 Different cultures use different values; the engine must never assume one.
 
 Effects that feed these:
-* *Hardiness* Virtue → `MODIFY_MAX_ENDURANCE +2` (repeatable — the Virtue may be taken
-  more than once).
+* *Hardiness* Virtue → `MODIFY_MAX_ENDURANCE` by 2 or the hero's WISDOM, whichever is
+  higher. Not repeatable: no standard Virtue may be taken twice (p. 80).
 * *Confidence* Virtue → `MODIFY_MAX_HOPE +2`.
 * *Nimbleness* Virtue → `MODIFY_PARRY +1`.
 * *Prowess* Virtue → `MODIFY_ATTRIBUTE_TN −1` on a chosen Attribute.
@@ -247,7 +247,7 @@ helm may be removed mid-combat to shed Load. The PROTECTION roll uses the sum. M
 @dataclass(slots=True)
 class Gear:
     weapons: list[WeaponInstance]
-    armour: WeaponInstance | None       # body armour slot
+    armour: ArmourInstance | None       # body armour slot
     helm: ArmourInstance | None
     shield: ShieldInstance | None
     def protection_dice(self) -> int:   # armour.protection + helm.protection
@@ -301,7 +301,7 @@ class UsefulItem:
 A Useful Item grants `+1d` on a **non-combat** roll using its associated Skill, subject to
 LM approval, and **only one item may benefit a given roll**. The count a hero may carry
 is set by Standard of Living (`3.7`). Items may be swapped freely during any Fellowship
-Phase, respecting the count.
+Phase, respecting the count (Change Useful Items, p. 121).
 
 ### 3.5.3 Mounts
 

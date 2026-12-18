@@ -397,12 +397,18 @@ def spend_drive_for(effect_id: EffectId, kind: EffectKind, params: Mapping[str, 
     cost = int(params.get("cost", 1))
     trigger = str(params.get("trigger", "on_turn"))
     grant = params.get("grant", {})
+    bane_suppressed = bool(params.get("bane_suppressed", False))
 
     def listen(ctx: HookContext) -> Contribution:
         return ActionContribution(
             source=effect_id,
             action="spend_drive",
-            payload={"cost": cost, "trigger": trigger, "grant": dict(grant)},
+            payload={
+                "cost": cost,
+                "trigger": trigger,
+                "grant": dict(grant),
+                "bane_suppressed": bane_suppressed,
+            },
         )
 
     hook = _hook(params, effect_id, default=Hook.MODIFY_ROLL_REQUEST)

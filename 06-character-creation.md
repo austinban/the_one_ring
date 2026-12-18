@@ -170,7 +170,8 @@ Then:
 * **Travelling gear** is explicitly *not* Load-rated and need not be itemised. Model it as
   an optional free-text list with no mechanical weight.
 
-Compute initial Load: Σ war gear Load + Treasure Load. Then run
+Compute initial Load: Σ war gear Load + carried Treasure (0 at creation: starting
+Treasure is a rating that sets the tier, held as cached, pp. 72, 158). Then run
 `resources.recompute_conditions` — a heavily armoured hero from a low-Endurance culture
 can legitimately start Weary, and the engine must report that rather than hide it.
 

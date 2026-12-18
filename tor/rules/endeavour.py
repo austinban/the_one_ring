@@ -78,8 +78,8 @@ from tor.rules.injury import (
 )
 
 __all__ = [
-    "EXTRA_ATTEMPTS",
     "RESISTANCE_FOR_GOAL",
+    "TIME_LIMIT_ATTEMPTS",
     "Endeavour",
     "EndeavourGoal",
     "EndeavourResult",
@@ -128,17 +128,21 @@ class TimeLimit(StrEnum):
     no time limit at all, and an unbounded contest that reports elapsed effort instead.
     """
 
+    NOT_ENOUGH = "not_enough"
     SHORT = "short"
     ENOUGH = "enough"
     PLENTY = "plenty"
     UNLIMITED = "unlimited"
 
 
-#: ``09.3.1``'s table: attempts beyond the Resistance that each time limit allows.
-EXTRA_ATTEMPTS: dict[TimeLimit, int] = {
-    TimeLimit.SHORT: 0,
-    TimeLimit.ENOUGH: 1,
-    TimeLimit.PLENTY: 2,
+#: p. 132: the time limit is the total number of attempts the Company gets as a group —
+#: not enough time 3, a short time 4, enough time 5, plenty of time 6 (or more, at the
+#: Loremaster's word). It does not depend on the Resistance (EC-057).
+TIME_LIMIT_ATTEMPTS: dict[TimeLimit, int] = {
+    TimeLimit.NOT_ENOUGH: 3,
+    TimeLimit.SHORT: 4,
+    TimeLimit.ENOUGH: 5,
+    TimeLimit.PLENTY: 6,
 }
 
 
@@ -146,7 +150,8 @@ def attempts_for(goal: EndeavourGoal, limit: TimeLimit) -> int | None:
     """The attempt budget (``09.3.1``) — ``None`` when there is no time limit at all."""
     if limit is TimeLimit.UNLIMITED:
         return None
-    return int(RESISTANCE_FOR_GOAL[goal]) + EXTRA_ATTEMPTS[limit]
+    del goal  # kept for callers; the budget is the same whatever the Resistance (p. 132)
+    return TIME_LIMIT_ATTEMPTS[limit]
 
 
 @dataclass(frozen=True, slots=True)

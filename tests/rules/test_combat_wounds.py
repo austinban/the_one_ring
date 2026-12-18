@@ -495,6 +495,6 @@ class TestFellAbilitiesFromTheBook:
                 "grant": {"ill_favoured": True},
             },
         )
-        foe.spend_drive(foe.total_drive)
+        foe.drive.spend(foe.drive.current)
         _, outcome = strike(f, foe, hero, successes=(6, 6), prot_feats=(9, 1))
         assert outcome.protection.roll.request.ill_favoured_sources == ()

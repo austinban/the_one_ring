@@ -106,6 +106,8 @@ class AdversaryInstance:
     taken_out: TakenOutReason | None = None
     seized: str | None = None
     weary_this_round: bool = False
+    #: Hate/Resolve spent this round; a creature may spend no more than its Might (p. 143).
+    drive_spent_this_round: int = 0
 
     @classmethod
     def of(cls, template: Adversary, instance_id: AdversaryInstanceId) -> AdversaryInstance:
@@ -145,10 +147,21 @@ class AdversaryInstance:
                 f"cannot spend {n} drive: only {self.total_drive} left",
                 rule_reference="adversary_drive_spending",
             )
+        if self.drive_spent_this_round + n > self.template.might:
+            raise RuleViolation(
+                f"{self.template.name} may spend at most {self.template.might} Hate or Resolve "
+                f"a round (its Might); {self.drive_spent_this_round} spent already",
+                rule_reference="adversary_drive_per_round",
+            )
+        self.drive_spent_this_round += n
         from_bonus = min(n, self.bonus_drive)
         self.bonus_drive -= from_bonus
         if remainder := n - from_bonus:
             self.drive.spend(remainder)
+
+    def can_spend(self, n: int) -> bool:
+        """Whether ``n`` points could be spent now: the pool and the round's Might cap."""
+        return n <= self.total_drive and self.drive_spent_this_round + n <= self.template.might
 
     def begin_round(self) -> None:
         """A creature that **begins** a round with zero drive is Weary for it (``12.2``).
@@ -158,6 +171,7 @@ class AdversaryInstance:
         holding bonus drive is not at zero.
         """
         self.weary_this_round = self.total_drive == 0
+        self.drive_spent_this_round = 0
 
     def apply_wound(self) -> bool:
         """Record a Wound. Returns True if the creature is slain (``12.3``).

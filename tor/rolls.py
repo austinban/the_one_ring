@@ -53,7 +53,7 @@ from tor.effects.hooks import (
 )
 from tor.errors import RuleViolation, StateError
 from tor.model.abilities import ability_attribute
-from tor.model.ids import AbilityId, TaskId
+from tor.model.ids import AbilityId, EffectId, TaskId
 
 __all__ = [
     "AttemptLedger",
@@ -610,7 +610,12 @@ def build_request(
 
     total_bonus = bonus_dice + effect_dice
     if spend_hope:
-        total_bonus += INSPIRED_HOPE_DICE if _is_inspired(bus, ctx) else HOPE_DICE
+        inspiration = _inspiration_source(bus, ctx)
+        total_bonus += INSPIRED_HOPE_DICE if inspiration is not None else HOPE_DICE
+        if inspiration is not None:
+            # A budgeted Inspiration (The Language of Birds, Elbereth Gilthoniel!) is
+            # used up once Hope is actually spent with it (04.7).
+            bus.consume(inspiration, _inspiration_ctx(ctx))
     if support is not None:
         total_bonus += _support_dice(support)
     if useful_item:
@@ -679,8 +684,8 @@ def _support_dice(support: SupportInput) -> int:
     return FOCUSED_SUPPORT_DICE if support.is_focus else SUPPORT_DICE
 
 
-def _is_inspired(bus: EffectBus, ctx: HookContext) -> bool:
-    inspiration_ctx = HookContext(
+def _inspiration_ctx(ctx: HookContext) -> HookContext:
+    return HookContext(
         hook=Hook.MODIFY_INSPIRATION,
         actor=ctx.actor,
         target=ctx.target,
@@ -690,10 +695,20 @@ def _is_inspired(bus: EffectBus, ctx: HookContext) -> bool:
         purpose=ctx.purpose,
         extra=ctx.extra,
     )
-    return any(
-        isinstance(c, FlagContribution) and c.flag == "inspired"
-        for c in bus.collect(Hook.MODIFY_INSPIRATION, inspiration_ctx)
-    )
+
+
+def _inspiration_source(bus: EffectBus, ctx: HookContext) -> EffectId | None:
+    """The effect making this roll Inspired, preferring one with no usage budget."""
+    sources = [
+        c.source
+        for c in bus.collect(Hook.MODIFY_INSPIRATION, _inspiration_ctx(ctx))
+        if isinstance(c, FlagContribution) and c.flag == "inspired"
+    ]
+    if not sources:
+        return None
+    budgeted = {e.id for e in bus.effects() if e.usage is not None}
+    free = [s for s in sources if s not in budgeted]
+    return (free or sources)[0]
 
 
 def _magical_success_allowed(bus: EffectBus, ctx: HookContext) -> bool:

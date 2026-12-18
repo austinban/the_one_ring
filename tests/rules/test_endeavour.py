@@ -27,8 +27,8 @@ from tor.rolls import RollPurpose, Support
 from tor.rules.contest import ContestOutcome, ResistanceLevel
 from tor.rules.context import RulesContext
 from tor.rules.endeavour import (
-    EXTRA_ATTEMPTS,
     RESISTANCE_FOR_GOAL,
+    TIME_LIMIT_ATTEMPTS,
     Endeavour,
     EndeavourGoal,
     EndeavourRoll,
@@ -129,14 +129,21 @@ class TestTheLadderAndTheClock:
         assert RESISTANCE_FOR_GOAL[EndeavourGoal.DAUNTING] is ResistanceLevel.HIGH
 
     @pytest.mark.parametrize(
-        ("limit", "extra"),
-        [(TimeLimit.SHORT, 0), (TimeLimit.ENOUGH, 1), (TimeLimit.PLENTY, 2)],
+        ("limit", "attempts"),
+        [
+            (TimeLimit.NOT_ENOUGH, 3),
+            (TimeLimit.SHORT, 4),
+            (TimeLimit.ENOUGH, 5),
+            (TimeLimit.PLENTY, 6),
+        ],
     )
-    def test_the_time_limit_sets_the_budget(self, limit: TimeLimit, extra: int) -> None:
-        # 09.3.1's table: Resistance, +1, +2.
-        assert EXTRA_ATTEMPTS[limit] == extra
+    def test_the_time_limit_is_the_total_number_of_attempts(
+        self, limit: TimeLimit, attempts: int
+    ) -> None:
+        # p. 132 / EC-057: a fixed budget for the group, whatever the Resistance.
+        assert TIME_LIMIT_ATTEMPTS[limit] == attempts
         for goal in EndeavourGoal:
-            assert attempts_for(goal, limit) == int(RESISTANCE_FOR_GOAL[goal]) + extra
+            assert attempts_for(goal, limit) == attempts
 
     def test_no_time_limit_means_no_budget(self) -> None:
         assert attempts_for(EndeavourGoal.DAUNTING, TimeLimit.UNLIMITED) is None
@@ -147,7 +154,7 @@ class TestSettingTheTask:
         w = workers()
         endeavour = w.endeavour()
         assert endeavour.resistance == 6
-        assert endeavour.contest.attempts_allowed == 7
+        assert endeavour.contest.attempts_allowed == 5, "p. 132: enough time is 5 attempts"
         assert not endeavour.finished
 
     def test_an_unlimited_task_reports_elapsed_effort(self, workers) -> None:
@@ -193,7 +200,7 @@ class TestSettingTheTask:
         assert event.payload["task"] == "search the ruined hall for the map"
         assert event.payload["goal"] == "laborious"
         assert event.payload["resistance"] == 6
-        assert event.payload["attempts_allowed"] == 7
+        assert event.payload["attempts_allowed"] == 5
         assert event.payload["roll_interval_minutes"] == 60
 
 
@@ -300,7 +307,7 @@ class TestRiskGradesEachFailure:
         assert outcome.disaster
         assert outcome.loss_level is LossLevel.GRIEVOUS
         assert endeavour.finished
-        assert endeavour.contest.attempts_remaining == 5, "regardless of attempts remaining"
+        assert endeavour.contest.attempts_remaining == 3, "regardless of attempts remaining"
         assert endeavour.contest.abort_reason == "disaster"
         assert events[0].payload["shape"] == "disaster"
 
@@ -311,7 +318,7 @@ class TestRiskGradesEachFailure:
     def test_a_disaster_on_the_last_attempt_is_still_a_disaster(self, workers) -> None:
         # The case the contest's abort had to learn: exhaustion does not downgrade it.
         w = workers()
-        endeavour = w.endeavour(goal=EndeavourGoal.SIMPLE, time_limit=TimeLimit.SHORT)
+        endeavour = w.endeavour(goal=EndeavourGoal.SIMPLE, time_limit=TimeLimit.NOT_ENOUGH)
         w.step(endeavour, script=SUCCESS_NO_ICON)
         w.step(endeavour, script=PLAIN_FAILURE)
         w.step(endeavour, script=PLAIN_FAILURE, risk=FOOLISH)
@@ -446,7 +453,7 @@ class TestEndingTheEndeavour:
 
     def test_running_out_of_time_having_scored_is_partial(self, workers) -> None:
         w = workers()
-        endeavour = w.endeavour(goal=EndeavourGoal.SIMPLE, time_limit=TimeLimit.SHORT)
+        endeavour = w.endeavour(goal=EndeavourGoal.SIMPLE, time_limit=TimeLimit.NOT_ENOUGH)
         w.step(endeavour, script=SUCCESS_NO_ICON)
         w.step(endeavour, script=PLAIN_FAILURE)
         w.step(endeavour, script=PLAIN_FAILURE)
@@ -458,7 +465,7 @@ class TestEndingTheEndeavour:
         # The mirror image of the council's one rule: a search that turned up nothing has
         # not made anyone an enemy.
         w = workers()
-        endeavour = w.endeavour(goal=EndeavourGoal.SIMPLE, time_limit=TimeLimit.SHORT)
+        endeavour = w.endeavour(goal=EndeavourGoal.SIMPLE, time_limit=TimeLimit.NOT_ENOUGH)
         for _ in range(3):
             w.step(endeavour, script=PLAIN_FAILURE)
         result = end_endeavour(endeavour)
@@ -507,7 +514,7 @@ class TestASkillEndeavourAbortedByADisaster:
             )
         )
         log = [began_event(endeavour)]
-        assert endeavour.contest.attempts_allowed == 11
+        assert endeavour.contest.attempts_allowed == 6
 
         plan = [
             ("searcher", SUCCESS_TWO_ICONS, None),

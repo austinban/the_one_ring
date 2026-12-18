@@ -823,6 +823,25 @@ class TestBuildRequest:
         )
         assert build_request(inspired, None, bus=inspired.effects, spend_hope=True).bonus_dice == 2
 
+    def test_a_budgeted_inspiration_is_used_up_when_hope_is_spent(self) -> None:
+        # The Language of Birds: once per scene. Spending Hope with it uses it; a second
+        # Hope spend in the same scene gets the ordinary single die (04.7).
+        hero = FakeCharacter()
+        hero.effects.register(
+            build_effect(
+                EffectId("the_language_of_birds"),
+                EffectKind.CULTURAL_VIRTUE,
+                "grant_inspiration",
+                {"usage": {"scope": "scene", "limit": 1}},
+            ),
+            EffectSource.acquired(),
+        )
+        assert build_request(hero, None, bus=hero.effects, spend_hope=True).bonus_dice == 2
+        assert build_request(hero, None, bus=hero.effects, spend_hope=True).bonus_dice == 1
+        assert build_request(hero, None, bus=hero.effects).bonus_dice == 0, "no Hope, no use"
+        hero.effects.reset_scope(UsageScope.SCENE)
+        assert build_request(hero, None, bus=hero.effects, spend_hope=True).bonus_dice == 2
+
     def test_a_focused_supporter_replaces_rather_than_stacks(self) -> None:
         actor = FakeCharacter()
         ordinary = build_request(

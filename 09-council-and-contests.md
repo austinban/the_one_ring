@@ -194,11 +194,15 @@ laborious (difficult and time-consuming), daunting (hard and complicated).
 
 **Time limit** — here the budget is set by available time rather than by a roll:
 
-| Available time | Attempts |
+| Available time | Attempts (total, for the whole Company) |
 |---|---|
-| Short | Resistance |
-| Enough | Resistance + 1 |
-| Plenty | Resistance + 2 |
+| Not enough | 3 |
+| Short | 4 |
+| Enough | 5 |
+| Plenty | 6 or more |
+
+The budget does not depend on the Resistance (core rules p. 132; EC-057 corrects an earlier
+"Resistance + 0/1/2" reading).
 
 Whether an hour is "short" or "plenty" depends entirely on the task — an hour to search one
 room is plenty; an hour to search a castle is short.

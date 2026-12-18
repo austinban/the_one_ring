@@ -763,6 +763,22 @@ class TestShortRest:
         short_rest(Company(), [hero], ctx=make_ctx(hero))
         assert hero.endurance == 10
 
+    def test_tough_as_old_tree_roots_doubles_strength(self) -> None:
+        # p. 86: STRENGTH counts double when working out Endurance recovered by resting.
+        hero = make_hero(endurance=10)
+        bus = EffectBus()
+        bus.register(
+            build_effect(
+                EffectId("tough_as_old_tree_roots"),
+                EffectKind.CULTURAL_VIRTUE,
+                "set_flag",
+                {"hook": Hook.MODIFY_SHORT_REST_RECOVERY.value, "flag": "double_strength"},
+            ),
+            EffectSource.acquired(),
+        )
+        outcome = short_rest(Company(), [hero], ctx=make_ctx(hero, bus=bus))
+        assert outcome.per_hero[hero.id].endurance == 10
+
     def test_a_company_wide_virtue_reaches_a_hero_who_is_not_the_actor(self) -> None:
         # 07.6: one Cultural Virtue makes a short rest restore an amount equal to the
         # bearer's WISDOM to *every* member of the Company. The target is the Company, not

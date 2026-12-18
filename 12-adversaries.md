@@ -149,11 +149,13 @@ The recurring mechanical shapes in the base game, and the factory each maps to:
 | Spend 1 drive to make an attack roll against this creature Ill-favoured | `spend_drive_for` | triggers on being targeted; cost paid by the target |
 | Spend 1 drive to gain `+1d` **and** make the attack roll Favoured | `spend_drive_for` | two contributions from one spend |
 | Spend 1 drive to restore 1 drive to **all other** creatures of its kind in the fight | `restore_allies_drive` | scope filter by category |
-| Spend 1 drive to make all heroes in sight gain 2 or 3 Shadow (Dread); those who fail the test are daunted and **cannot spend Hope for the rest of the fight** | `shadow_on_hit` with `on_fail` | the daunted rider is per-fight, not per-round |
+| *Strike Fear*: spend 1 drive; all heroes in sight make a Shadow Test for 2 Dread, and those who fail cannot spend Hope for the rest of the fight | `shadow_on_hit` with `on_fail` | the rider is per-fight, not per-round |
+| *Thing of Terror*: no cost, first round only; heroes in sight test for 3 Dread | `shadow_on_hit` | |
+| *Dreadful Spells*: spend 1 drive; **one** hero tests for 3 Sorcery and falls unconscious on failure (or if already Miserable) | `shadow_on_hit` with `on_fail` | single target, not all in sight |
 | Spend 1 drive to make the target's PROTECTION roll Ill-favoured after a Piercing Blow | `modify_target_protection` | conditional on having scored a Piercing Blow |
 | Spend 1 drive to gain `(2d)` on a PROTECTION roll | `spend_drive_for` | |
 | Spend 1 drive to attack **any** hero in any stance, including Rearward | `spend_drive_for` + `ignore_stance_targeting` | breaks the normal Rearward protection |
-| Damage that would reduce it to zero Endurance instead causes a **Piercing Blow**; if still alive it returns to **full Endurance** | bespoke Python | see below |
+| Damage that would reduce it to zero Endurance instead causes a **Piercing Blow**; if still alive it returns to **half its maximum Endurance**, rounding up | bespoke Python | see below |
 | Spend 1 drive to **cancel a Wound**; damage reducing it to zero instead restores full Endurance — **ineffective against a weapon enchanted for the bane of that creature type** | bespoke Python | |
 | Immune to Intimidate Foe unless a **magical success** is obtained | declarative predicate on the task | |
 | When affected by Intimidate Foe, also lose 1 drive | `on_task_affected` | |
@@ -164,6 +166,12 @@ The recurring mechanical shapes in the base game, and the factory each maps to:
 | **Hatred (subject)**: all attacks against a named target type are Favoured — or in some cases *all* the creature's rolls | `favour_rolls` + subject param | the parameterised subject is the point |
 | Wounded targets roll Wound Severity **Ill-favoured** | `set_flag` on `MODIFY_WOUND_SEVERITY_ROLL` | read from the **attacking** creature's bus as well as the target's (EC-018) |
 | Exposes a bespoke combat task: a RIDDLE roll in Forward stance strips 1 drive, plus 1 per Success icon | `grant_combat_task` | pattern P3 again |
+
+**Spending limits (p. 143).** A creature may spend at most its Might in drive each round;
+`AdversaryInstance.can_spend` checks both the pool and this cap, and every automatic spend
+uses it. A creature that starts a round with no drive left is Weary for that round, which
+applies to its attack rolls **and** its PROTECTION rolls. An adversary target may also spend
+drive for `+1d` on a PROTECTION roll (`AttackDeclaration.target_spend_drive`).
 
 Two shapes need real Python because they restructure the damage pipeline:
 

@@ -487,7 +487,9 @@ class TestContestTermination:
 
     @given(
         goal=st.sampled_from(list(EndeavourGoal)),
-        limit=st.sampled_from([TimeLimit.SHORT, TimeLimit.ENOUGH, TimeLimit.PLENTY]),
+        limit=st.sampled_from(
+            [TimeLimit.NOT_ENOUGH, TimeLimit.SHORT, TimeLimit.ENOUGH, TimeLimit.PLENTY]
+        ),
         rolls=st.lists(
             st.tuples(st.booleans(), st.sampled_from(list(FailureShape))),
             min_size=0,

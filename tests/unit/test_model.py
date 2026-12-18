@@ -513,7 +513,7 @@ class TestAdversary:
 
     def test_bonus_drive_is_spent_first(self) -> None:
         # 14.6: a Revelation episode's extra pool is drawn on before the creature's own.
-        instance = AdversaryInstance.of(make_adversary(drive=2), AdversaryInstanceId("o"))
+        instance = AdversaryInstance.of(make_adversary(drive=2, might=3), AdversaryInstanceId("o"))
         instance.bonus_drive = 2
         instance.spend_drive(3)
         assert instance.bonus_drive == 0
@@ -532,7 +532,7 @@ class TestAdversary:
             instance.spend_drive(2)
 
     def test_instances_never_share_state(self) -> None:
-        template = make_adversary(drive=4)
+        template = make_adversary(drive=4, might=2)
         a = AdversaryInstance.of(template, AdversaryInstanceId("orc1"))
         b = AdversaryInstance.of(template, AdversaryInstanceId("orc2"))
         a.spend_drive(2)
