@@ -11,6 +11,8 @@ mechanical consequences:
 
 1. It drives **Standard of Living** (`03.7`) — as Treasure rises, the tier rises with it.
 2. It contributes to **Load** — 1 point of Load per point of *carried* Treasure (`07.4`).
+   Each Marvellous Artefact or Wondrous Item also weighs **1 Load**; Famous Weapons and
+   Armour weigh what their base item does (core rules p. 159). `resources.magical_item_load`.
 3. It is **spent** on the *Raise an Heir* undertaking (up to 5 points per use).
 
 Recall the carried/stored distinction (`07.4`): Standard of Living derives from total
@@ -78,9 +80,9 @@ Greed is resistible with a WISDOM Shadow Test (`11.4.2`).
 
 Once the number and nature of the finds are known, the heroes agree on who keeps each
 piece. Magical Treasure is **strictly individual**: heroes should never pass a found object
-to a different companion, especially Famous Weapons and Armour. The engine enforces this
-by rejecting transfers of magical items between heroes, with the heirloom mechanism
-(`06.12`) as the sole exception.
+to a different companion, especially Famous Weapons and Armour. The book only advises
+this in a sidebar (p. 161); the engine makes it a rule and rejects transfers of magical
+items between heroes, with the heirloom mechanism (`06.12`) as the sole exception.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -118,7 +120,8 @@ class TreasureIndex:
         hero. Returns None if the list is exhausted."""
 ```
 
-Marvellous Artefacts may be included freely; Wondrous Items and Famous Weapons and Armour
+Marvellous Artefacts may be included freely (though the same page later suggests two or
+three artefacts and Wondrous Items per hero at most, p. 161); Wondrous Items and Famous Weapons and Armour
 should be listed precisely, at roughly one to three of each per hero in the Company.
 When the list runs out, the LM may create more — either deliberately or by rolling one up
 on the spot with the generation tables below.
@@ -140,16 +143,14 @@ Skills.
 **Generation.** Roll a Success die **twice**: the first roll selects the Skill *group*, the
 second identifies the Skill within it. Repeat for a Wondrous Item's second Blessing.
 
-This is exactly the 6×3 Skill grid from `03.3`, and it is why the group axis belongs in the
-engine rather than in content:
+The groups are the 6×3 Skill grid from `03.3`, but **the order within a group is the
+book's, not the grid's**: the Custom row lists Courtesy (1–2), Song (3–4), Riddle (5–6),
+where the grid's Attribute order puts Song first (p. 162). `treasure.BLESSING_TABLE` holds
+the book's order and `roll_blessings` reads it. A Wondrous Item's second Blessing rerolls
+on a repeat, since the two affect two different Skills.
 
-```python
-def roll_blessing_skill(rng: Randomness) -> AbilityId:
-    group = SKILL_GROUPS[rng.success().face - 1]        # Personality..Vocation
-    # the second die selects among the three skills in that group, 1-2 / 3-4 / 5-6
-    index = (rng.success().face - 1) // 2
-    return group.skills[index]
-```
+Each Blessing is two effects registered against the item: `bonus_dice` limited to the
+Skill (`abilities`), and `enable_magical_success` for the same Skill.
 
 The Blessings tables in content additionally suggest **object types** appropriate to each
 Skill — a ring, a cloak, a circlet, boots, a staff, a war-horn, a coil of rope, a musical
@@ -228,6 +229,9 @@ quality attribution.
 | Elven | **one** type, chosen from: Orcs, Wolves, Spiders |
 | Dwarven | none |
 
+The book says Banes are for weapons only (p. 162), yet Superior Reinforced asks for one on
+an Elven or Númenórean shield (p. 165). `ShieldInstance` therefore carries `banes` too.
+
 Particularly ancient and rare blades may instead be wrought for the bane of the Enemy
 itself, and are dangerous to all his servants and minions. Model as
 `banes = ALL_SHADOW_SERVANTS`, a sentinel set.
@@ -251,6 +255,8 @@ Constraints the engine validates at item construction:
 4. Every Enchanted Reward's `craftsmanship` list includes the item's craftsmanship.
 5. Every Enchanted Reward's `item_types` includes the item's type.
 6. An Enchanted Reward with `requires_bane: true` may only go on an item that has Banes.
+   The requirement is often conditional on craftsmanship — "Bane (if Elven)" (p. 165) — so
+   content lists those craftsmanships in `bane_for`; empty means all of them.
 7. **Qualities sharing a descriptor cannot coexist.** Six Enchanted Rewards are enhanced
    versions of the six ordinary Rewards; an item may not carry both. This is the
    `supersedes` field (`05.5`).
@@ -258,8 +264,8 @@ Constraints the engine validates at item construction:
    requirement should be present — a warning, not an error.
 
 ```python
-def validate_famous_item(item: FamousItemDefinition, pack: ContentPack) -> None:
-    """Raises RuleViolation listing every constraint breached, not just the first."""
+def famous_item_problems(qualities, *, item_type, craftsmanship, has_banes, pack) -> list[str]:
+    """Every constraint breached, not just the first. Empty means legal."""
 ```
 
 ### 13.7.4 Dormant qualities and awakening
@@ -280,13 +286,19 @@ return home to leave a piece of war gear enhanced by one or more Rewards as a **
 their folk. They **trade the number of Rewards on the gifted item for the activation of an
 equal number of qualities** on the Famous item.
 
-```python
-def visit_treasury(hero: Hero, gifted: ItemId, famous: ItemId) -> list[Event]:
-    n = len(item(gifted).rewards)
-    if n < 1: raise RuleViolation("the gifted item must carry at least one Reward")
-    activate_qualities(famous, count=n)
-    remove_item(hero, gifted)
-```
+`fellowship.visit_treasury(hero, gifted_ref, famous_ref, ...)`, reached through
+`take_undertaking("visit_treasury", ...)`. Rulings where the book is silent (EC-049):
+
+* The hero must carry the Famous item, and it must have a dormant quality left.
+* The gift is ordinary war gear: a Famous item can't be given to wake another, and only
+  ordinary Rewards count.
+* If the gift carries more Rewards than there are dormant qualities, the extra Rewards are
+  simply part of the gift.
+* The gift leaves the hero's gear although a Reward makes an item otherwise impossible to
+  lose (`15.4.1`): giving it is the hero's own act, like passing on an heirloom.
+
+The VALOUR substitution is `fellowship.awaken_for_valour`, which settles the Reward a new
+rank owes.
 
 Note the narrative consequence recorded on the event: these gifts alter the hero's identity
 in the eyes of their folk — they become known as the bearer of the newly-found enchanted
@@ -302,6 +314,12 @@ history are revealed.
 
 All are effects (`04`). The shapes the engine must support, so that content can express
 every one declaratively:
+
+Numbers often differ by craftsmanship (Superior Fell is +4 Injury if Elven, +2 if
+Númenórean, p. 165). Content gives those in `by_craftsmanship`, layered over `params`
+when `ContentPack.instantiate(..., craftsmanship=...)` builds the effect. A quality with no
+mechanical shape yet uses the `narrative` factory: it counts and orders like any other,
+and the table shows its `text` for the Loremaster to apply by hand.
 
 * **Scaled versions of ordinary Rewards** — a larger flat bonus, *or* a bonus equal to the
   bearer's **VALOUR, whichever is higher*. This "flat-or-VALOUR, take the greater" pattern
@@ -322,6 +340,10 @@ every one declaratively:
 * **Follow-up attack on a kill** — immediately attack a second engaged adversary.
 * **Forced knockback** at a damage threshold of twice the target's Attribute Level.
 * **Load replacement** to a fixed value (a `ReplacementContribution`, `04.2.2`).
+* **Load reduction with a floor** — Ancient Cunning Make lowers Load by 3 or by VALOUR,
+  whichever is higher, to a minimum of 0 (p. 165).
+* **Knockback that costs a main action** — Hammering's target also spends its next main
+  action standing up (p. 166).
 * **Extra opening volley**, even when none are allowed, unless surprised.
 * **Automatic success on rolls to avoid ambush** by a Bane creature, extended to the whole
   Company — the item's light warns them.

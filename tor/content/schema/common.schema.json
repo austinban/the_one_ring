@@ -33,6 +33,10 @@
           "items": {"type": "string", "enum": ["elven", "dwarven", "numenorean"]}
         },
         "requires_bane": {"type": "boolean"},
+        "bane_for": {"type": "array", "items": {"type": "string", "enum": ["elven", "dwarven", "numenorean"]}},
+        "by_craftsmanship": {"type": "object", "propertyNames": {"enum": ["elven", "dwarven", "numenorean"]},
+                             "additionalProperties": {"type": "object"}},
+        "text": {"type": "string"},
         "supersedes": {"$ref": "#/$defs/id"},
         "requires_choice": {"type": "object"},
         "deprecated": {"type": "boolean"}

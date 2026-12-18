@@ -195,7 +195,13 @@ class ContentPack:
     def effects_of_kind(self, kind: str) -> dict[str, EffectDefinition]:
         return {k: v for k, v in self.effects.items() if v.kind == kind}
 
-    def instantiate(self, effect_id: str, params: Mapping[str, Any] | None = None) -> Effect:
+    def instantiate(
+        self,
+        effect_id: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        craftsmanship: str | None = None,
+    ) -> Effect:
         """Build the live :class:`Effect` for a declaration (``04.5``).
 
         The bridge from a pack's declarative row to the object an ``EffectBus`` registers.
@@ -208,7 +214,8 @@ class ContentPack:
         what lets one shared definition serve every hero who takes it (``04.2``).
         """
         definition = self.effect(effect_id)
-        merged = {**definition.params, **(params or {})}
+        crafted = definition.by_craftsmanship.get(str(craftsmanship), {}) if craftsmanship else {}
+        merged = {**definition.params, **crafted, **(params or {})}
         return build_effect(EffectId(definition.id), definition.kind, definition.factory, merged)
 
 

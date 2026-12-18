@@ -60,6 +60,7 @@ from tor.rolls import RollPurpose, RollResult
 from tor.rules.context import GearIndex, RulesContext
 
 __all__ = [
+    "MAGICAL_ITEM_LOAD",
     "ChangeSource",
     "RestDelta",
     "RestKind",
@@ -72,6 +73,7 @@ __all__ = [
     "change_fatigue",
     "change_hope",
     "change_treasure",
+    "magical_item_load",
     "move_treasure",
     "prolonged_rest",
     "recompute_conditions",
@@ -218,7 +220,7 @@ def treasure_load(hero: Hero) -> int:
 
 
 def recompute_load(hero: Hero, *, ctx: RulesContext) -> int:
-    """War gear + carried Treasure + Fatigue (``07.4``).
+    """War gear + magical items + carried Treasure + Fatigue (``07.4``, ``13.1``).
 
     Each item's base Load passes through ``MODIFY_ITEM_LOAD``, which is where Cunning Make
     (-2), the Dwarven blessing (halved, rounding up) and Mithril (replacing the value
@@ -243,7 +245,17 @@ def recompute_load(hero: Hero, *, ctx: RulesContext) -> int:
             slot=_slot_of(hero.gear, item),
         )
         war_gear += max(0, bus.apply_numeric(Hook.MODIFY_ITEM_LOAD, hook_ctx, base).value)
-    return war_gear + treasure_load(hero) + hero.fatigue
+    return war_gear + magical_item_load(hero) + treasure_load(hero) + hero.fatigue
+
+
+#: Each Marvellous Artefact or Wondrous Item weighs 1 Load (core rules p. 159). Famous
+#: Weapons and Armour weigh what their base item does, so they need nothing here.
+MAGICAL_ITEM_LOAD = 1
+
+
+def magical_item_load(hero: Hero) -> int:
+    """Load from enchanted objects that are not war gear (``13.1``)."""
+    return MAGICAL_ITEM_LOAD * len(hero.magical_items)
 
 
 def carried_load(hero: Hero, *, ctx: RulesContext) -> int:

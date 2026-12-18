@@ -21,7 +21,7 @@ from tor.model.conditions import (
     standard_of_living_for,
 )
 from tor.model.derive import DerivedStat
-from tor.model.gear import Gear, UsefulItem
+from tor.model.gear import Gear, MagicalItem, UsefulItem
 from tor.model.ids import AbilityId, CallingId, CultureId, EffectId, HeroId
 
 __all__ = ["Heir", "Hero", "RewardInstance"]
@@ -110,6 +110,8 @@ class Hero:
 
     gear: Gear = field(default_factory=Gear)
     useful_items: list[UsefulItem] = field(default_factory=list)
+    #: Marvellous Artefacts and Wondrous Items (``13.5``); Famous gear lives in ``gear``.
+    magical_items: list[MagicalItem] = field(default_factory=list)
     treasure: TreasureHoldings = field(default_factory=TreasureHoldings)
     #: The tier the culture starts the hero at; the played tier derives from Treasure.
     starting_standard_of_living: StandardOfLiving = StandardOfLiving.COMMON

@@ -273,17 +273,31 @@ def bonus_dice(effect_id: EffectId, kind: EffectKind, params: Mapping[str, Any])
     """
     purpose = params.get("purpose")
     against = params.get("source")
+    abilities = frozenset(params.get("abilities", ()))
     dice = int(params.get("dice", 1))
     hook = _hook(params, effect_id, Hook.MODIFY_ROLL_REQUEST)
 
     def listen(ctx: HookContext) -> Contribution | None:
         if purpose is not None and ctx.purpose != purpose:
             return None
+        if abilities and ctx.ability not in abilities:
+            return None
         if against is not None and ctx.extra.get("source") != against:
             return None
         return NumericContribution(source=effect_id, delta=dice)
 
     return _effect(effect_id, kind, {hook: listen}, params)
+
+
+@register_factory("narrative")
+def narrative(effect_id: EffectId, kind: EffectKind, params: Mapping[str, Any]) -> Effect:
+    """An effect the table shows and the Loremaster applies; it listens to no hook.
+
+    For qualities the engine has no mechanical shape for yet (an Enchanted Reward that
+    lights up near Bane creatures, a bonus that applies only against them). Declaring them
+    keeps the item's quality count and ordering honest while the effect is played by hand.
+    """
+    return _effect(effect_id, kind, {}, params)
 
 
 @register_factory("grant_inspiration")

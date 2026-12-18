@@ -128,6 +128,10 @@ class EventKind(StrEnum):
     REWARD_GAINED = "reward_gained"
     UNDERTAKING_TAKEN = "undertaking_taken"
     HERO_HEARTENED = "hero_heartened"
+    HOARD_FOUND = "hoard_found"
+    MAGICAL_ITEM_GAINED = "magical_item_gained"
+    QUALITY_AWAKENED = "quality_awakened"
+    TREASURY_VISITED = "treasury_visited"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

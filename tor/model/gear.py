@@ -25,6 +25,8 @@ __all__ = [
     "ArmourType",
     "Craftsmanship",
     "Gear",
+    "MagicalItem",
+    "MagicalItemKind",
     "Mount",
     "ShieldInstance",
     "ShieldType",
@@ -103,7 +105,8 @@ class Upgrades:
 
     rewards: list[EffectId] = field(default_factory=list)
     enchanted: list[EffectId] = field(default_factory=list)
-    #: Famous gear reveals only its first quality; the rest wake with VALOUR (``13.7.4``).
+    #: Famous gear reveals only its first quality; the rest wake in listed order, with a
+    #: VALOUR rank or a visit to the Treasury of the hero's folk (``13.7.4``).
     dormant: list[EffectId] = field(default_factory=list)
     curse: EffectId | None = None
     craftsmanship: Craftsmanship | None = None
@@ -166,11 +169,39 @@ class ArmourInstance(_Instance):
 class ShieldInstance(_Instance):
     #: Set by the Break Shield special damage (``12.5``).
     smashed: bool = False
+    #: Banes are for weapons (p. 162), yet Superior Reinforced asks for one on an Elven or
+    #: Númenórean shield (p. 165), so a shield can carry them too (``13.7.2``).
+    banes: frozenset[CreatureType] = frozenset()
 
     @property
     def unsmashable(self) -> bool:
         """A shield enhanced by a Reward or a magical quality cannot be smashed."""
         return self.plot_immune
+
+
+class MagicalItemKind(StrEnum):
+    """What a Magical Treasure roll uncovers (``13.3``)."""
+
+    ARTEFACT = "marvellous_artefact"
+    WONDROUS = "wondrous_item"
+    FAMOUS = "famous_gear"
+
+
+@dataclass(slots=True)
+class MagicalItem:
+    """A Marvellous Artefact (one Blessing) or Wondrous Item (two) a hero bears (``13.5``).
+
+    Famous Weapons and Armour are war gear, carried in :class:`Gear` with their qualities
+    in :class:`Upgrades`; this is for the ring, cloak or staff that is not.
+    """
+
+    name: str
+    kind: MagicalItemKind
+    blessings: tuple[AbilityId, ...]
+
+    @property
+    def ref(self) -> str:
+        return f"magic:{self.name}"
 
 
 @dataclass(frozen=True, slots=True)

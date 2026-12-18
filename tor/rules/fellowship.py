@@ -41,6 +41,8 @@ __all__ = [
     "Advancement",
     "FellowshipPhase",
     "Gain",
+    "awaken_for_valour",
+    "awaken_quality",
     "award_session",
     "begin_fellowship_phase",
     "begin_song",
@@ -57,6 +59,7 @@ __all__ = [
     "take_undertaking",
     "undertaking_slots",
     "validate_undertakings",
+    "visit_treasury",
     "write_song",
 ]
 
@@ -513,6 +516,134 @@ def gain_reward(
     return events
 
 
+# -- Famous Weapons and Armour (13.7.4) ---------------------------------------------------
+
+
+def _carried(hero: Hero, ref: str) -> Any:
+    """The carried item a ref names (its name, or its type while it has none)."""
+    for item in hero.gear.carried():
+        if item.ref == ref and not item.dropped:
+            return item
+    return None
+
+
+def _famous(hero: Hero, ref: str) -> Any:
+    item = _carried(hero, ref)
+    if item is None or item.upgrades.craftsmanship is None:
+        raise RuleViolation(
+            f"{hero.name} carries no Famous item called {ref!r}", rule_reference="famous_item_owned"
+        )
+    if not item.upgrades.dormant:
+        raise RuleViolation(
+            f"every quality of {ref} is already awake", rule_reference="famous_item_dormant"
+        )
+    return item
+
+
+def awaken_quality(hero: Hero, item: Any, pack: ContentPack, *, bus: EffectBus) -> Event:
+    """Wake a Famous item's next dormant quality, in the order its Index entry lists them."""
+    quality = item.upgrades.dormant.pop(0)
+    definition = pack.effect(str(quality))
+    craft = item.upgrades.craftsmanship
+    bus.register(
+        pack.instantiate(str(quality), craftsmanship=str(craft) if craft else None),
+        EffectSource.item(item.ref),
+    )
+    if definition.kind == "reward":
+        item.upgrades.rewards.append(quality)
+        hero.rewards.append(RewardInstance(reward=quality, item=item.ref))
+    else:
+        item.upgrades.enchanted.append(quality)
+    return Event(
+        kind=EventKind.QUALITY_AWAKENED,
+        actor=hero.id,
+        payload={"item": item.ref, "quality": str(quality), "name": definition.name},
+    )
+
+
+def awaken_for_valour(
+    phase: FellowshipPhase,
+    hero: Hero,
+    item_ref: str,
+    pack: ContentPack,
+    *,
+    bus: EffectBus,
+    ctx: RulesContext,
+) -> list[Event]:
+    """Take the Reward a new VALOUR rank owes as one woken quality instead (p. 164)."""
+    item = _famous(hero, item_ref)
+    _settle(phase, hero, Gain.REWARD)
+    events = [awaken_quality(hero, item, pack, bus=bus)]
+    events += recompute_conditions(hero, ctx=ctx)
+    return events
+
+
+def visit_treasury(
+    hero: Hero,
+    gifted_ref: str,
+    famous_ref: str,
+    pack: ContentPack,
+    *,
+    bus: EffectBus,
+    ctx: RulesContext,
+) -> list[Event]:
+    """Give a rewarded piece of war gear to the folk's treasury; wake as many qualities (p. 164).
+
+    Rulings where the book is silent (EDGE_CASES): the gift is ordinary war gear, so a
+    Famous item can't be given; only its Rewards count; and when it carries more Rewards
+    than the Famous item has dormant qualities, the rest are simply part of the gift. The
+    gift leaves the hero's gear although a Reward makes it otherwise impossible to lose:
+    giving it away is the hero's own act, like passing an heirloom on.
+    """
+    famous = _famous(hero, famous_ref)
+    gifted = _carried(hero, gifted_ref)
+    if gifted is None or gifted is famous:
+        raise RuleViolation(
+            f"{hero.name} carries no other item called {gifted_ref!r} to give",
+            rule_reference="treasury_gift_owned",
+        )
+    if gifted.upgrades.craftsmanship is not None or gifted.upgrades.enchanted:
+        raise RuleViolation(
+            "a Famous item is not given away to wake another",
+            rule_reference="treasury_gift_ordinary",
+        )
+    rewards = list(gifted.upgrades.rewards)
+    if not rewards:
+        raise RuleViolation(
+            f"{gifted_ref} carries no Reward to trade", rule_reference="treasury_gift_rewarded"
+        )
+
+    for reward in rewards:
+        bus.unregister(reward, EffectSource.item(gifted.ref))
+    hero.rewards = [r for r in hero.rewards if r.item != gifted.ref]
+    gear = hero.gear
+    if gifted in gear.weapons:
+        gear.weapons.remove(gifted)
+    elif gifted is gear.armour:
+        gear.armour = None
+    elif gifted is gear.helm:
+        gear.helm = None
+    elif gifted is gear.shield:
+        gear.shield = None
+
+    woken = min(len(rewards), len(famous.upgrades.dormant))
+    events = [
+        Event(
+            kind=EventKind.TREASURY_VISITED,
+            actor=hero.id,
+            payload={
+                "gifted": gifted.ref,
+                "famous": famous.ref,
+                "rewards": len(rewards),
+                "woken": woken,
+            },
+        )
+    ]
+    events += [awaken_quality(hero, famous, pack, bus=bus) for _ in range(woken)]
+    events += recompute_conditions(hero, ctx=ctx)
+    return events
+
+
 # -- undertakings (15.6) ----------------------------------------------------------------
 
 
@@ -579,6 +710,9 @@ def take_undertaking(
     *,
     ctx: RulesContext,
     treasure: int = 0,
+    bus: EffectBus | None = None,
+    gifted: str | None = None,
+    famous: str | None = None,
 ) -> list[Event]:
     """Record one undertaking and apply its mechanical part, if it has one.
 
@@ -592,7 +726,7 @@ def take_undertaking(
     events: list[Event] = []
     payload: dict[str, Any] = {"undertaking": undertaking_id, "name": undertaking.name}
 
-    if undertaking_id in ("heal_scars", "raise_an_heir") and hero is None:
+    if undertaking_id in ("heal_scars", "raise_an_heir", "visit_treasury") and hero is None:
         raise RuleViolation(
             f"{undertaking.name} is taken by one hero; say which",
             rule_reference="undertaking_needs_hero",
@@ -622,6 +756,14 @@ def take_undertaking(
         hero.adventure_points -= spend
         hero.heir.reserve += spend
         payload |= {"spent": spend, "reserve": hero.heir.reserve}
+    elif undertaking_id == "visit_treasury":
+        assert hero is not None
+        if bus is None or not gifted or not famous:
+            raise RuleViolation(
+                "Visit the Treasury names the gift and the Famous item",
+                rule_reference="treasury_needs_items",
+            )
+        events += visit_treasury(hero, gifted, famous, pack, bus=bus, ctx=ctx)
 
     phase.undertakings.append((undertaking_id, who))
     events.insert(

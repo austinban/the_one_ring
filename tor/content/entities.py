@@ -65,6 +65,14 @@ class EffectDefinition:
     craftsmanship: tuple[Craftsmanship, ...] = ()
     item_types: tuple[str, ...] = ()
     requires_bane: bool = False
+    #: When the Bane requirement holds only for some craftsmanships ("Bane (if Elven)",
+    #: core rules p. 165). Empty with ``requires_bane`` means every craftsmanship.
+    bane_for: tuple[Craftsmanship, ...] = ()
+    #: Parameters that differ by craftsmanship (Superior Fell is +4 Elven, +2 Númenórean),
+    #: layered over ``params`` when the item's craftsmanship is known.
+    by_craftsmanship: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    #: A plain-language summary, shown where the table can't apply the effect itself.
+    text: str = ""
     #: The ordinary Reward whose descriptor this Enchanted Reward shares; an item may not
     #: carry both (``13.7.3`` constraint 7).
     supersedes: EffectId | None = None
