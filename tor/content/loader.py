@@ -272,6 +272,7 @@ def _weapons(path: Path) -> dict[str, WeaponType]:
             throwable=bool(row.get("throwable", False)),
             two_handed_only=bool(row.get("two_handed_only", False)),
             can_cause_piercing_blow=bool(row.get("can_cause_piercing_blow", True)),
+            pierce_as=AbilityId(row["pierce_as"]) if row.get("pierce_as") else None,
         )
     return out
 

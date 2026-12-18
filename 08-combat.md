@@ -45,8 +45,8 @@ class CombatState:
 
 `RoundFlags` holds everything that expires at end of round: Parry modifiers from *Fend
 Off*, penalty dice from *Shield Thrust*, bonus dice granted by *Rally Comrades* (which
-apply to the **following** round), Weary imposed by *Intimidate Foe* (also the following
-round), and *Prepare Shot* bonuses. Clearing `RoundFlags` at the round boundary is the only
+apply to the **following** round), Weary imposed by *Intimidate Foe* (for the **current**
+round: heroes act before adversaries, so it bites at once, p. 102), and *Prepare Shot* bonuses. Clearing `RoundFlags` at the round boundary is the only
 place these expire; never let a subsystem hand-manage them.
 
 Careful: two tasks grant their benefit to the **next** round, not the current one. Model
@@ -76,7 +76,8 @@ opening volley and take no action in the first Close Quarters Round.
 
 **The Company ambushes.** Every participating PC rolls STEALTH. **All** must succeed for
 the surprise to take effect. If it does, the surprised enemies make no opening volleys and
-take no action in the first round.
+lose (1d) on all combat rolls in the first Close Quarters Round (p. 95). Unlike surprised
+heroes, they still act that round.
 
 The LM may substitute a different Skill where circumstances warrant — BATTLE for
 prepared military action against larger groups, HUNTING in wild terrain or against wild
@@ -286,7 +287,7 @@ icons does not reduce the total or the degree of success.
 |---|---|---|
 | Heavy Blow | any weapon | Additional Endurance loss equal to the attacker's **STRENGTH** rating. **+1 more** if using a two-handed weapon. |
 | Fend Off | any close combat weapon | Modify your own Parry for the round: **+1** with Axes or Brawling weapons, **+2** with Swords, **+3** with Spears. |
-| Pierce | Bows, Spears, Swords | Modify the **numeric Feat die result** of *this* attack by **+1** (Swords), **+2** (Bows), **+3** (Spears) — which can push it over the Piercing Blow threshold. Icon faces are unaffected. |
+| Pierce | Bows, Spears, Swords (and a weapon with `pierce_as`, such as the Dagger, which pierces as a Sword, p. 100) | Modify the **numeric Feat die result** of *this* attack by **+1** (Swords), **+2** (Bows), **+3** (Spears) — which can push it over the Piercing Blow threshold. Icon faces are unaffected. |
 | Shield Thrust | a shield | If your **STRENGTH** exceeds the target's **Attribute Level**, push the target back: it loses `−1d` for the round. If triggered more than once, each use must target a **different** opponent. |
 
 Three subtleties:
@@ -401,7 +402,7 @@ graded by icon tiers (pattern P4).
 
 | Tier | Effect |
 |---|---|
-| success | all opponents with **Might 1** are Weary on their next attack roll |
+| success | all opponents with **Might 1** are Weary for the rest of this round |
 | +1 icon | also all opponents with **Might 2** |
 | +2 icons | **all** adversaries in the fight |
 
@@ -429,8 +430,9 @@ hardcoded branches.
 
 ## 8.11 Complications and advantages
 
-The LM may declare a level of complication or advantage that modifies **all rolls made by
-the heroes**:
+The LM may set a level of complication or advantage that modifies the **attack rolls** of a
+combatant in the fight, **hero or adversary** (p. 101). It does not touch Skill rolls such
+as Combat Tasks or the BATTLE roll below.
 
 | Level | Modifier | Typical circumstances | Ranged-specific |
 |---|---|---|---|
@@ -439,14 +441,19 @@ the heroes**:
 | Moderate advantage | `+1d` | high ground, favourable terrain feature | slow-moving or large target, scarce cover |
 | Greater advantage | `+2d` | defender hindered, blinded, or badly impeded | stationary or very large target, no cover |
 
-A hero may spend their **main action** on a **BATTLE roll** to remove a complication or
-gain an advantage:
-* Removing: success cancels it for the **next attack roll**; with one or more icons, for
-  the **remainder of the fight**.
-* Gaining: success grants it for the **next attack roll**; with one or more icons, for the
-  **remainder of the fight**.
+Model as `Complication` / `Advantage` objects with a `duration: NEXT_ATTACK | REST_OF_FIGHT`
+and two optional scopes: `attackers` (whose attack rolls it modifies; `None` = every hero)
+and `targets` (only attacks aimed at these). A `NEXT_ATTACK` entry is spent by the first
+attack it applies to, whenever that comes — not at the end of the round.
 
-Model as `Complication` / `Advantage` objects with a `duration: NEXT_ATTACK | REST_OF_FIGHT`.
+A hero may spend their **main action** on a **BATTLE roll** (p. 102). On a success they pick
+one:
+* gain an advantage on their next attack roll;
+* remove a complication from their next attack roll;
+* impose a complication on the next attack roll made against them.
+
+Each Success icon extends the same benefit to **one more hero**. The engine takes the extra
+heroes as `also_benefit`, in order, and ignores names beyond the icons rolled.
 
 ## 8.12 Knockback
 

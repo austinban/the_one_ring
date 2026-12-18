@@ -30,6 +30,7 @@
           "throwable": {"type": "boolean"},
           "two_handed_only": {"type": "boolean"},
           "can_cause_piercing_blow": {"type": "boolean"},
+          "pierce_as": {"$ref": "common.schema.json#/$defs/id"},
           "notes": {"type": "string"}
         }
       }

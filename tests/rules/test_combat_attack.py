@@ -306,6 +306,24 @@ class TestOfferedSpecialDamage:
         assert SpecialDamage.PIERCE not in offered
         assert SpecialDamage.FEND_OFF in offered
 
+    def test_a_dagger_pierces_as_a_sword(self, fight) -> None:
+        # p. 100: Brawling, but Pierce as if a Sword (EC-014).
+        from tor.model.ids import ItemId
+        from tor.rules.combat.attack import _pierce_value
+
+        f, hero, _ = duel(fight)
+        hero.gear.weapons = [WeaponInstance(type_id=ItemId("example_knife"))]
+        form = blade_form(f, hero)
+        attacker = f.state.combatant(hero.id)
+        assert SpecialDamage.PIERCE in offered_special_damage(attacker, form, ctx=f.ctx)
+        assert _pierce_value(attacker, form) == 1
+
+    def test_a_sword_used_for_brawling_does_not_pierce(self, fight) -> None:
+        f, hero, _ = duel(fight)
+        form = blade_form(f, hero, brawling=True)
+        offered = offered_special_damage(f.state.combatant(hero.id), form, ctx=f.ctx)
+        assert SpecialDamage.PIERCE not in offered
+
     def test_a_ranged_weapon_offers_no_fend_off(self, fight) -> None:
         f, hero, _ = duel(fight)
         hero.gear.weapons = [WeaponInstance(type_id=BOW, two_handed=True)]
@@ -708,3 +726,59 @@ class TestSeizeAndBreakShield:
         hero.gear.shield.smashed = True
         _, outcome = strike(f, foe, hero, plan=SpendPlan(spends=(SpecialDamage.BREAK_SHIELD,)))
         assert outcome.special_damage[0].amount == 0
+
+
+class TestSurprisedAdversaries:
+    """p. 95: foes caught by the Company's ambush lose (1d) in the first round."""
+
+    def _rolled(self, f, foe, hero, round_number):
+        f.state.round_number = round_number
+        rating = foe.template.attacks[0].rating
+        form = adversary_attack_form(foe, foe.template.attacks[0])
+        decl = AttackDeclaration(attacker=foe.instance_id, target=hero.id, form=form)
+        rng = ScriptedRandomness(feats=[1], successes=[1] * rating)
+        attack = roll_attack(f.state, decl, ctx=f.ctx, rng=rng)
+        return rating, len(attack.roll.success_dice)
+
+    def test_a_surprised_foe_rolls_one_die_fewer_in_round_one(self, fight) -> None:
+        f, hero, foe = duel(fight)
+        f.state.combatant(foe.instance_id).surprised = True
+        rating, rolled = self._rolled(f, foe, hero, 1)
+        assert rolled == rating - 1
+
+    def test_the_penalty_ends_after_the_first_round(self, fight) -> None:
+        f, hero, foe = duel(fight)
+        f.state.combatant(foe.instance_id).surprised = True
+        rating, rolled = self._rolled(f, foe, hero, 2)
+        assert rolled == rating
+
+
+class TestComplicationsForBothSides:
+    """pp. 101-102: the LM's level can modify an adversary's attacks too."""
+
+    def test_an_unscoped_level_is_the_heroes_alone(self, fight) -> None:
+        from tor.rules.combat.state import Complication, Interference
+
+        f, hero, foe = duel(fight)
+        f.state.complications.append(Complication(level=Interference.MODERATELY_HINDERED))
+        h, a = f.state.combatant(hero.id), f.state.combatant(foe.instance_id)
+        assert f.state.attack_dice_modifier(h, a) == -1
+        assert f.state.attack_dice_modifier(a, h) == 0
+
+    def test_a_level_can_name_an_adversary(self, fight) -> None:
+        from tor.rules.combat.state import Complication, Interference
+
+        f, hero, foe = duel(fight)
+        f.state.complications.append(
+            Complication(
+                level=Interference.MODERATELY_HINDERED,
+                attackers=frozenset({str(foe.instance_id)}),
+            )
+        )
+        f.state.round_number = 2
+        rating = foe.template.attacks[0].rating
+        form = adversary_attack_form(foe, foe.template.attacks[0])
+        decl = AttackDeclaration(attacker=foe.instance_id, target=hero.id, form=form)
+        rng = ScriptedRandomness(feats=[1], successes=[1] * rating)
+        attack = roll_attack(f.state, decl, ctx=f.ctx, rng=rng)
+        assert len(attack.roll.success_dice) == rating - 1

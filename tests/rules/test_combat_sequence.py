@@ -356,6 +356,17 @@ class TestActionOrder:
         b.surprised = True
         assert [c.ref for c in action_order(f.state) if c.is_hero] == [a.ref]
 
+    def test_surprised_foes_still_act_in_the_first_round(self, fight) -> None:
+        # p. 95: an ambushed enemy loses (1d) on its rolls, not its action.
+        f = band(fight, heroes=2)
+        begin_combat(f.state, ctx=f.ctx)
+        begin_round(f.state, ctx=f.ctx)
+        foes = f.state.active_adversaries()
+        for foe in foes:
+            foe.surprised = True
+        acting = {c.ref for c in action_order(f.state)}
+        assert {c.ref for c in foes} <= acting
+
     def test_but_acts_normally_in_the_second(self, fight) -> None:
         f = band(fight, heroes=2)
         begin_combat(f.state, ctx=f.ctx)
@@ -414,7 +425,8 @@ class TestRoundBoundary:
         assert hero.round_flags.parry_bonus == 0
         assert hero.round_flags.attack_bonus_dice == 1
 
-    def test_next_attack_interference_lapses_at_the_round_end(self, fight) -> None:
+    def test_next_attack_interference_waits_for_that_attack(self, fight) -> None:
+        # A BATTLE roll spends the main action, so its benefit must outlive the round.
         from tor.rules.combat.state import Advantage, Duration, Interference
 
         f = band(fight)
@@ -424,7 +436,7 @@ class TestRoundBoundary:
             Advantage(level=Interference.MODERATE_ADVANTAGE, duration=Duration.NEXT_ATTACK)
         )
         end_round(f.state, ctx=f.ctx)
-        assert f.state.advantages == []
+        assert len(f.state.advantages) == 1
 
     def test_the_round_events_bracket_it(self, fight) -> None:
         f = band(fight)

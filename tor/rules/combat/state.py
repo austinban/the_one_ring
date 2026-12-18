@@ -84,7 +84,7 @@ class Duration(StrEnum):
 
 
 class Interference(StrEnum):
-    """The four levels of ``08.11``, which modify **all rolls made by the heroes**.
+    """The four levels of ``08.11``, which modify **attack rolls** (p. 101).
 
     One enum rather than two, because the table is one table: the levels differ only in
     sign and magnitude, and a `Complication` is an `Advantage` with the sign flipped.
@@ -111,11 +111,23 @@ _INTERFERENCE_DICE: Mapping[Interference, int] = {
 
 @dataclass(slots=True)
 class Complication:
-    """Circumstances hindering every hero roll (``08.11``)."""
+    """Circumstances hindering attack rolls (``08.11``, pp. 101-102).
+
+    ``attackers`` names the combatants whose attack rolls it modifies; ``None`` means every
+    hero, which is the usual LM call for terrain and weather. Naming adversaries lets the
+    level bite their attacks too, as the book allows. ``targets`` narrows it to attacks
+    aimed at those combatants (a BATTLE roll that imposes a complication on the next
+    attack against the roller).
+    """
 
     level: Interference
     duration: Duration = Duration.REST_OF_FIGHT
     description: str = ""
+    attackers: frozenset[str] | None = None
+    targets: frozenset[str] | None = None
+
+    def applies(self, attacker: Combatant, target: Combatant) -> bool:
+        return _interference_applies(self.attackers, self.targets, attacker, target)
 
     def __post_init__(self) -> None:
         if self.level.dice > 0:
@@ -128,11 +140,23 @@ class Complication:
 
 @dataclass(slots=True)
 class Advantage:
-    """Circumstances helping every hero roll (``08.11``)."""
+    """Circumstances helping attack rolls (``08.11``, pp. 101-102).
+
+    ``attackers`` names the combatants whose attack rolls it modifies; ``None`` means every
+    hero, which is the usual LM call for terrain and weather. Naming adversaries lets the
+    level bite their attacks too, as the book allows. ``targets`` narrows it to attacks
+    aimed at those combatants (a BATTLE roll that imposes a complication on the next
+    attack against the roller).
+    """
 
     level: Interference
     duration: Duration = Duration.REST_OF_FIGHT
     description: str = ""
+    attackers: frozenset[str] | None = None
+    targets: frozenset[str] | None = None
+
+    def applies(self, attacker: Combatant, target: Combatant) -> bool:
+        return _interference_applies(self.attackers, self.targets, attacker, target)
 
     def __post_init__(self) -> None:
         if self.level.dice < 0:
@@ -143,6 +167,20 @@ class Advantage:
     @property
     def dice(self) -> int:
         return self.level.dice
+
+
+def _interference_applies(
+    attackers: frozenset[str] | None,
+    targets: frozenset[str] | None,
+    attacker: Combatant,
+    target: Combatant,
+) -> bool:
+    if attackers is None:
+        if not attacker.is_hero:
+            return False
+    elif str(attacker.ref) not in attackers:
+        return False
+    return targets is None or str(target.ref) in targets
 
 
 @dataclass(slots=True)
@@ -324,19 +362,35 @@ class CombatState:
         return not self.active_heroes() or not self.active_adversaries()
 
     def hero_dice_modifier(self) -> int:
-        """The net of every live complication and advantage (``08.11``).
+        """The net of every unscoped complication and advantage (``08.11``).
 
-        They modify **all rolls made by the heroes**, so this is read once per hero roll
-        rather than being pushed onto each combatant.
+        What a hero attack with no narrower entries in play would get. Kept for
+        display; attacks read :meth:`attack_dice_modifier`, which honours scoping.
         """
-        return sum(c.dice for c in self.complications) + sum(a.dice for a in self.advantages)
+        entries: list[Complication | Advantage] = [*self.complications, *self.advantages]
+        return sum(e.dice for e in entries if e.attackers is None and e.targets is None)
 
-    def consume_next_attack_interference(self) -> None:
-        """Drop everything that lasted only until the next attack roll (``08.11``)."""
-        self.complications = [
-            c for c in self.complications if c.duration is not Duration.NEXT_ATTACK
-        ]
-        self.advantages = [a for a in self.advantages if a.duration is not Duration.NEXT_ATTACK]
+    def attack_dice_modifier(self, attacker: Combatant, target: Combatant) -> int:
+        """The net level that applies to one attack roll (``08.11``, p. 101)."""
+        entries: list[Complication | Advantage] = [*self.complications, *self.advantages]
+        return sum(e.dice for e in entries if e.applies(attacker, target))
+
+    def consume_next_attack_interference(
+        self, attacker: Combatant | None = None, target: Combatant | None = None
+    ) -> None:
+        """Drop what lasted only until the next attack roll (``08.11``).
+
+        With an attack given, only the entries that applied to it are spent; a BATTLE
+        roll's advantage waits for its own hero's next attack, however many rounds away.
+        """
+
+        def spent(e: Complication | Advantage) -> bool:
+            if e.duration is not Duration.NEXT_ATTACK:
+                return False
+            return attacker is None or target is None or e.applies(attacker, target)
+
+        self.complications = [c for c in self.complications if not spent(c)]
+        self.advantages = [a for a in self.advantages if not spent(a)]
 
     def add_hero(self, hero: Hero, *, stance: Stance | None = None) -> Combatant:
         if hero.id in self.heroes:

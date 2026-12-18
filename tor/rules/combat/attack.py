@@ -155,6 +155,8 @@ class AttackForm:
     ranged: bool = False
     two_handed: bool = False
     can_cause_piercing_blow: bool = True
+    #: Heroes only: a weapon that may Pierce as if another proficiency (p. 100).
+    pierce_as: AbilityId | None = None
     special_damage: frozenset[SpecialDamage] = frozenset()
     #: Heroes only: the instance whose Rewards are registered under its own source.
     instance: WeaponInstance | None = None
@@ -186,6 +188,8 @@ def hero_attack_form(
         ranged=kind.ranged,
         two_handed=weapon.two_handed,
         can_cause_piercing_blow=kind.can_cause_piercing_blow,
+        # A Sword used for Brawling does not pierce; a Dagger is Brawling by nature.
+        pierce_as=kind.pierce_as if (not brawling or kind.proficiency == "brawling") else None,
         # Left empty on purpose: ``08.6`` gates a hero's options on war gear, which
         # ``offered_special_damage`` reads off the hero. Only an adversary carries a list.
         special_damage=frozenset(),
@@ -227,7 +231,7 @@ def offered_special_damage(
         offered = {SpecialDamage.HEAVY_BLOW}
         if not form.ranged:
             offered.add(SpecialDamage.FEND_OFF)
-        if form.proficiency in PIERCE_BY_PROFICIENCY:
+        if _pierce_proficiency(form) in PIERCE_BY_PROFICIENCY:
             offered.add(SpecialDamage.PIERCE)
         if attacker.hero.gear.shield is not None and not attacker.hero.gear.shield.dropped:
             offered.add(SpecialDamage.SHIELD_THRUST)
@@ -382,6 +386,20 @@ def _stance_dice(attacker: Combatant, target: Combatant, *, ranged: bool) -> tup
     return bonus, penalty
 
 
+SURPRISED_PENALTY_DICE = 1
+
+
+def surprise_penalty_dice(state: CombatState, combatant: Combatant) -> int:
+    """(1d) on combat rolls for adversaries caught by the Company's ambush (p. 95).
+
+    Applies only in the first Close Quarters Round. Surprised heroes lose that round's
+    action instead, so they never reach a roll that could take this penalty.
+    """
+    if combatant.is_hero or not combatant.surprised or state.round_number > 1:
+        return 0
+    return SURPRISED_PENALTY_DICE
+
+
 def roll_attack(
     state: CombatState, decl: AttackDeclaration, *, ctx: RulesContext, rng: Randomness
 ) -> AttackRoll:
@@ -415,10 +433,12 @@ def roll_attack(
         + flags.attack_penalty_dice
         + target.round_flags.incoming_attack_penalty
         + (BRAWLING_PENALTY_DICE if decl.brawling else 0)
+        + surprise_penalty_dice(state, attacker)
     )
-    if attacker.is_hero:
-        bonus += max(0, state.hero_dice_modifier())
-        penalty += max(0, -state.hero_dice_modifier())
+    level = state.attack_dice_modifier(attacker, target)
+    bonus += max(0, level)
+    penalty += max(0, -level)
+    state.consume_next_attack_interference(attacker, target)
 
     weary = flags.weary or (attacker.is_hero and attacker.hero.conditions.weary)
     request = build_request(
@@ -722,7 +742,11 @@ def _pierce_value(attacker: Combatant, form: AttackForm) -> int:
     """``08.6``: +1 Swords, +2 Bows, +3 Spears. ``12.5``: a flat +2 for adversaries."""
     if not attacker.is_hero:
         return ADVERSARY_PIERCE
-    return PIERCE_BY_PROFICIENCY[form.proficiency]
+    return PIERCE_BY_PROFICIENCY[_pierce_proficiency(form)]
+
+
+def _pierce_proficiency(form: AttackForm) -> AbilityId:
+    return form.pierce_as if form.pierce_as is not None else form.proficiency
 
 
 def _shield_thrust(

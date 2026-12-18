@@ -19,6 +19,12 @@
    "load": 2, "proficiency": "bows", "ranged": true, "throwable": false,
    "two_handed_only": true, "can_cause_piercing_blow": true},
 
+  {"id": "example_knife", "name": "Example Knife", "damage": 2,
+   "injury": {"one_handed": 12, "two_handed": null},
+   "load": 0, "proficiency": "brawling", "ranged": false, "throwable": false,
+   "two_handed_only": false, "can_cause_piercing_blow": true, "pierce_as": "swords",
+   "notes": "A Dagger-like blade: Brawling, but Pierces as if a Sword (p. 100)."},
+
   {"id": "unarmed", "name": "Unarmed", "damage": 1,
    "injury": {"one_handed": null, "two_handed": null},
    "load": 0, "proficiency": "brawling", "ranged": false, "throwable": false,

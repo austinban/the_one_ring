@@ -12,6 +12,7 @@ to ``pending_flags`` when the spec says "next round", and to ``round_flags`` whe
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -144,8 +145,8 @@ def resolve_task(
         ),
         purpose=RollPurpose.COMBAT_TASK,
         spend_hope=decl.spend_hope,
-        bonus_dice=decl.bonus_dice + max(0, state.hero_dice_modifier()),
-        penalty_dice=decl.penalty_dice + max(0, -state.hero_dice_modifier()),
+        bonus_dice=decl.bonus_dice,
+        penalty_dice=decl.penalty_dice,
         weary=hero.conditions.weary or actor.round_flags.weary,
         eye_is_auto_failure=hero.conditions.miserable,
         scene=ctx.scene,
@@ -275,9 +276,10 @@ def _rallied(state: CombatState, tier: int) -> tuple[CombatantId, ...]:
 def apply_task(state: CombatState, outcome: TaskOutcome, *, ctx: RulesContext) -> list[Event]:
     """Commit a Combat Task (``08.10``, ``01.4``).
 
-    Note which bucket each writes to. Intimidate Foe and Rally Comrades land in
-    ``pending_flags`` — both say "next round" — while Protect Companion and Prepare Shot
-    land in ``round_flags``, because both are consumed by the next attack.
+    Note which bucket each writes to. Rally Comrades lands in ``pending_flags`` — it says
+    "the following round". Intimidate Foe lands in ``round_flags``: foes are Weary "for
+    the length of the round" and act after the heroes, so it bites now (p. 102). Protect
+    Companion and Prepare Shot land in ``round_flags`` too, consumed by the next attack.
     """
     decl = outcome.declaration
     actor = state.combatant(decl.actor)
@@ -291,7 +293,7 @@ def apply_task(state: CombatState, outcome: TaskOutcome, *, ctx: RulesContext) -
     if outcome.succeeded:
         if decl.task is CombatTask.INTIMIDATE_FOE:
             for ref in outcome.affected:
-                state.combatant(ref).pending_flags.weary = True
+                state.combatant(ref).round_flags.weary = True
         elif decl.task is CombatTask.RALLY_COMRADES:
             for ref in outcome.affected:
                 state.combatant(ref).pending_flags.attack_bonus_dice += outcome.dice
@@ -328,16 +330,33 @@ def battle_for_interference(
     rng: Randomness,
     remove: Complication | None = None,
     gain: Interference | None = None,
+    impose: Interference | None = None,
+    also_benefit: Sequence[CombatantId] = (),
     spend_hope: bool = False,
 ) -> tuple[RollResult, list[Event]]:
-    """Spend a main action on a BATTLE roll to shift the odds (``08.11``).
+    """Spend a main action on a BATTLE roll to shift the odds (``08.11``, p. 102).
 
-    Success alone lasts only until the **next attack roll**; one or more Success icons make
-    it last the **remainder of the fight**. That is the whole grading, and it is the same
-    whether the roll removes a complication or gains an advantage.
+    On a success the roller picks one: gain an advantage on their next attack roll,
+    remove a complication from it, or impose a complication on the next attack roll made
+    against them. Each Success icon extends the same benefit to one more hero, named in
+    ``also_benefit`` (extra names beyond the icons rolled are ignored, in order).
+
+    Everything lasts until the attack it modifies, which may be next round: the roller
+    has just spent their main action on this roll.
     """
-    if (remove is None) == (gain is None):
-        raise StateError("a BATTLE roll either removes a complication or gains an advantage")
+    if sum(x is not None for x in (remove, gain, impose)) != 1:
+        raise StateError(
+            "a BATTLE roll either removes a complication, gains an advantage, "
+            "or imposes a complication on attacks against the roller"
+        )
+    if impose is not None and impose.dice > 0:
+        raise StateError(f"{impose.value!r} helps rather than hinders; it cannot be imposed")
+    if gain is not None and gain.dice < 0:
+        raise StateError(f"{gain.value!r} hinders rather than helps; it cannot be gained")
+    if remove is not None and remove not in state.complications:
+        raise RuleViolation(
+            "that complication is not in play", rule_reference="complication_not_present"
+        )
     actor = state.combatant(actor_ref)
     hero = actor.hero
     actor.spend_main_action()
@@ -352,8 +371,6 @@ def battle_for_interference(
         ),
         purpose=RollPurpose.COMBAT_TASK,
         spend_hope=spend_hope,
-        bonus_dice=max(0, state.hero_dice_modifier()),
-        penalty_dice=max(0, -state.hero_dice_modifier()),
         weary=hero.conditions.weary,
         eye_is_auto_failure=hero.conditions.miserable,
         scene=ctx.scene,
@@ -364,39 +381,37 @@ def battle_for_interference(
     if not roll.succeeded:
         return roll, [_interference_event(actor_ref, roll, changed=False)]
 
-    duration = Duration.REST_OF_FIGHT if roll.icons else Duration.NEXT_ATTACK
-    if remove is not None:
-        _remove_complication(state, remove, duration)
-    else:
-        assert gain is not None
-        state.advantages.append(Advantage(level=gain, duration=duration))
-    return roll, [_interference_event(actor_ref, roll, changed=True, duration=duration)]
-
-
-def _remove_complication(
-    state: CombatState, complication: Complication, duration: Duration
-) -> None:
-    """Cancel one complication.
-
-    A cancellation that lasts only until the next attack cannot simply drop the
-    complication — it has to come back. It is recorded as an advantage of equal and
-    opposite size, which the next attack consumes like any other ``NEXT_ATTACK`` entry, so
-    the netting in ``CombatState.hero_dice_modifier`` does the work.
-    """
-    if complication not in state.complications:
-        raise RuleViolation(
-            "that complication is not in play", rule_reference="complication_not_present"
-        )
-    if duration is Duration.REST_OF_FIGHT:
-        state.complications.remove(complication)
-        return
-    state.advantages.append(
-        Advantage(
-            level=_MIRROR[complication.level],
-            duration=Duration.NEXT_ATTACK,
-            description=f"cancels {complication.level.value}",
-        )
-    )
+    extras = [ref for ref in also_benefit if ref != actor_ref and state.combatant(ref).is_hero][
+        : roll.icons
+    ]
+    beneficiaries = [actor_ref, *extras]
+    foes = frozenset(str(c.ref) for c in state.adversaries.values())
+    for ref in beneficiaries:
+        who = frozenset({str(ref)})
+        if gain is not None:
+            state.advantages.append(
+                Advantage(level=gain, duration=Duration.NEXT_ATTACK, attackers=who)
+            )
+        elif remove is not None:
+            state.advantages.append(
+                Advantage(
+                    level=_MIRROR[remove.level],
+                    duration=Duration.NEXT_ATTACK,
+                    description=f"cancels {remove.level.value}",
+                    attackers=who,
+                )
+            )
+        else:
+            assert impose is not None
+            state.complications.append(
+                Complication(
+                    level=impose,
+                    duration=Duration.NEXT_ATTACK,
+                    attackers=foes,
+                    targets=who,
+                )
+            )
+    return roll, [_interference_event(actor_ref, roll, changed=True, beneficiaries=beneficiaries)]
 
 
 #: The advantage that exactly offsets each complication, for a cancellation that lapses.
@@ -411,11 +426,11 @@ def _interference_event(
     roll: RollResult,
     *,
     changed: bool,
-    duration: Duration | None = None,
+    beneficiaries: Sequence[CombatantId] = (),
 ) -> Event:
     return Event(
         kind=EventKind.INTERFERENCE_CHANGED,
         actor=actor,
-        payload={"changed": changed, "duration": None if duration is None else str(duration)},
+        payload={"changed": changed, "beneficiaries": [str(r) for r in beneficiaries]},
         rolls=(roll,),
     )

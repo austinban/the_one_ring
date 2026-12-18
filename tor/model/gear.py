@@ -65,6 +65,8 @@ class WeaponType:
     two_handed_only: bool = False
     #: ``False`` short-circuits the Piercing Blow check entirely (``08.7``).
     can_cause_piercing_blow: bool = True
+    #: Pierce as if this proficiency (p. 100: a Dagger pierces as a Sword).
+    pierce_as: AbilityId | None = None
 
     def injury(self, *, two_handed: bool) -> int | None:
         return self.injury_two_handed if two_handed else self.injury_one_handed

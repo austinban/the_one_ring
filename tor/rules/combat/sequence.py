@@ -117,8 +117,9 @@ def resolve_surprise(
     ``08.2.1`` says *all* must succeed for the surprise to take effect. One hero who snaps
     a twig costs the whole Company its advantage.
 
-    A surprised combatant makes no opening volley and takes no action in the first Close
-    Quarters Round.
+    A surprised combatant makes no opening volley. A surprised hero also takes no action
+    in the first Close Quarters Round; surprised adversaries still act, but lose (1d) on
+    their combat rolls that round (p. 95).
     """
     if surprise.direction == "none":
         return {}, []
@@ -271,11 +272,13 @@ def action_order(state: CombatState) -> list[Combatant]:
     those that stood back unengaged with ranged weapons resolve last, which falls out of
     them having no inherited stance.
 
-    A surprised combatant takes no action in the first Close Quarters Round.
+    A surprised hero takes no action in the first Close Quarters Round. Surprised
+    adversaries still act; they roll at (1d) instead (p. 95, see ``roll_attack``).
     """
 
     def ready(combatant: Combatant) -> bool:
-        return combatant.active and not (combatant.surprised and state.round_number <= 1)
+        lost_round = combatant.is_hero and combatant.surprised and state.round_number <= 1
+        return combatant.active and not lost_round
 
     heroes = sorted(
         (c for c in state.active_heroes() if ready(c)),
@@ -317,9 +320,9 @@ def begin_round(state: CombatState, *, ctx: RulesContext) -> list[Event]:
 def end_round(state: CombatState, *, ctx: RulesContext) -> list[Event]:
     """Close a round (``08.1``, ``08.11``).
 
-    Fires ``ON_ROUND_END``, drops the complications and advantages that lasted only until
-    the next attack, and leaves the flag buckets alone — :func:`begin_round` swaps them, so
-    that what this round made pending survives to be applied.
+    Fires ``ON_ROUND_END`` and leaves the flag buckets alone: :func:`begin_round` swaps
+    them, so that what this round made pending survives to be applied. Complications and
+    advantages that last until the next attack are spent by that attack, not here.
     """
     for combatant in state.combatants.values():
         if not combatant.active:
@@ -327,7 +330,6 @@ def end_round(state: CombatState, *, ctx: RulesContext) -> list[Event]:
         hook_ctx = ctx.hook_context(Hook.ON_ROUND_END, combatant.actor)
         contributions = ctx.bus(combatant.ref).collect(Hook.ON_ROUND_END, hook_ctx)
         ctx.consume(combatant.ref, contributions, hook_ctx)
-    state.consume_next_attack_interference()
     state.phase = CombatPhase.ROUND_ACTIONS
     return [Event(kind=EventKind.ROUND_ENDED, payload={"round": state.round_number})]
 

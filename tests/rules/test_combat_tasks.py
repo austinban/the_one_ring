@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from conftest import BRUTE, MINION, build_adversary, build_hero
 
-from tor.dice import FeatFace, ScriptedRandomness
+from tor.dice import ScriptedRandomness
 from tor.effects.bus import EffectSource
 from tor.errors import RuleViolation, StateError
 from tor.events import EventKind
@@ -148,21 +148,21 @@ class TestIntimidateFoe:
         assert outcome.tier == 3
         assert set(outcome.affected) == {"weak", "strong"}
 
-    def test_the_weariness_lands_on_the_next_round(self, fight) -> None:
-        # 08.10: Weary on their *next* attack roll.
+    def test_the_weariness_bites_this_round_and_ends_with_it(self, fight) -> None:
+        # p. 102: Weary "for the length of the round"; foes act after the heroes.
         f, hero = self.setup_band(fight)
         attempt(f, hero.ref, CombatTask.INTIMIDATE_FOE, feats=(10,), successes=(4, 4))
         weak = f.state.combatant("weak")
-        assert not weak.round_flags.weary
-        assert weak.pending_flags.weary
-        weak.begin_round()
         assert weak.round_flags.weary
+        assert not weak.pending_flags.weary
+        weak.begin_round()
+        assert not weak.round_flags.weary
 
     def test_a_failure_reaches_nobody(self, fight) -> None:
         f, hero = self.setup_band(fight)
         outcome, _ = attempt(f, hero.ref, CombatTask.INTIMIDATE_FOE, feats=(1,), successes=(1, 1))
         assert outcome.tier == 0 and outcome.affected == ()
-        assert not f.state.combatant("weak").pending_flags.weary
+        assert not f.state.combatant("weak").round_flags.weary
 
     def test_a_creature_may_be_immune(self, fight) -> None:
         # 08.10: an ActionContribution from its own Fell Ability, not a branch here.
@@ -307,8 +307,8 @@ class TestTaskEvents:
 
 
 class TestBattleForInterference:
-    """08.11. Note that a complication penalises the very roll that removes it: it
-    modifies *all* rolls made by the heroes, the BATTLE roll included."""
+    """08.11, p. 102. Complications modify attack rolls only, so the BATTLE roll itself
+    is rolled clean; its benefit lands on the roller's next attack."""
 
     def battle(self, f, ref, *, feats, successes, **kw):
         rng = ScriptedRandomness(feats=list(feats), successes=list(successes))
@@ -316,53 +316,67 @@ class TestBattleForInterference:
         assert rng.exhausted, f"{rng.remaining} dice left over"
         return roll, events
 
-    def test_a_bare_success_lasts_until_the_next_attack(self, fight) -> None:
-        f = band(fight)
-        hero = f.state.active_heroes()[0]
+    def test_gaining_an_advantage_is_for_the_rollers_next_attack(self, fight) -> None:
+        f = band(fight, heroes=2)
+        a, b = f.state.active_heroes()[:2]
+        foe = f.state.active_adversaries()[0]
         roll, events = self.battle(
-            f, hero.ref, feats=(10,), successes=(4, 4), gain=Interference.MODERATE_ADVANTAGE
+            f, a.ref, feats=(10,), successes=(4, 4), gain=Interference.MODERATE_ADVANTAGE
         )
         assert roll.succeeded
-        assert f.state.advantages[0].duration is Duration.NEXT_ATTACK
+        assert f.state.attack_dice_modifier(a, foe) == 1
+        assert f.state.attack_dice_modifier(b, foe) == 0
         assert events[0].kind is EventKind.INTERFERENCE_CHANGED
+        assert events[0].payload["beneficiaries"] == [str(a.ref)]
 
-    def test_one_icon_makes_it_last_the_fight(self, fight) -> None:
+    def test_each_icon_extends_it_to_one_more_hero(self, fight) -> None:
+        f = band(fight, heroes=3)
+        a, b, c = f.state.active_heroes()[:3]
+        foe = f.state.active_adversaries()[0]
+        self.battle(
+            f,
+            a.ref,
+            feats=(10,),
+            successes=(6, 4),
+            gain=Interference.GREATER_ADVANTAGE,
+            also_benefit=(b.ref, c.ref),
+        )
+        assert f.state.attack_dice_modifier(b, foe) == 2
+        assert f.state.attack_dice_modifier(c, foe) == 0, "one icon, one extra hero"
+        assert all(x.duration is Duration.NEXT_ATTACK for x in f.state.advantages)
+
+    def test_removing_a_complication_cancels_it_for_the_next_attack(self, fight) -> None:
         f = band(fight)
         hero = f.state.active_heroes()[0]
-        self.battle(f, hero.ref, feats=(10,), successes=(6, 4), gain=Interference.GREATER_ADVANTAGE)
-        assert f.state.advantages[0].duration is Duration.REST_OF_FIGHT
-
-    def test_removing_a_complication_for_the_fight_drops_it(self, fight) -> None:
-        f = band(fight)
-        hero = f.state.active_heroes()[0]
+        foe = f.state.active_adversaries()[0]
         mud = Complication(level=Interference.MODERATELY_HINDERED)
         f.state.complications.append(mud)
-        # One Success die, not two: the mud costs a die on the roll to get out of it.
-        self.battle(f, hero.ref, feats=(10,), successes=(6,), remove=mud)
-        assert f.state.complications == []
-        assert f.state.hero_dice_modifier() == 0
+        self.battle(f, hero.ref, feats=(10,), successes=(4, 4), remove=mud)
+        assert f.state.attack_dice_modifier(hero, foe) == 0
+        f.state.consume_next_attack_interference(hero, foe)
+        assert f.state.attack_dice_modifier(hero, foe) == -1, "the mud is still there"
 
-    def test_removing_it_for_one_attack_cancels_without_deleting(self, fight) -> None:
-        # A cancellation that lapses has to come back, so it is recorded as an equal and
-        # opposite advantage that the next attack consumes.
+    def test_imposing_a_complication_hinders_the_next_attack_against_the_roller(
+        self, fight
+    ) -> None:
+        f = band(fight, heroes=2)
+        a, b = f.state.active_heroes()[:2]
+        foe = f.state.active_adversaries()[0]
+        self.battle(
+            f, a.ref, feats=(10,), successes=(4, 4), impose=Interference.MODERATELY_HINDERED
+        )
+        assert f.state.attack_dice_modifier(foe, a) == -1
+        assert f.state.attack_dice_modifier(foe, b) == 0
+        assert f.state.attack_dice_modifier(a, foe) == 0
+
+    def test_a_complication_does_not_touch_the_battle_roll(self, fight) -> None:
+        # p. 101: the level modifies attack rolls, not Skill rolls.
         f = band(fight)
         hero = f.state.active_heroes()[0]
-        mud = Complication(level=Interference.MODERATELY_HINDERED)
+        mud = Complication(level=Interference.SEVERELY_HINDERED)
         f.state.complications.append(mud)
-        self.battle(f, hero.ref, feats=(FeatFace.RUNE,), successes=(4,), remove=mud)
-        assert f.state.hero_dice_modifier() == 0
-        f.state.consume_next_attack_interference()
-        assert f.state.hero_dice_modifier() == -1, "the mud is still there"
-
-    def test_a_severe_complication_can_leave_the_feat_die_alone(self, fight) -> None:
-        # 02.3.3: a character can be reduced to rolling only the Feat die, never fewer.
-        f = band(fight)
-        hero = f.state.active_heroes()[0]
-        deep = Complication(level=Interference.SEVERELY_HINDERED)
-        f.state.complications.append(deep)
-        roll, _ = self.battle(f, hero.ref, feats=(FeatFace.RUNE,), successes=(), remove=deep)
-        assert roll.request.dice_count == 0
-        assert f.state.hero_dice_modifier() == 0
+        roll, _ = self.battle(f, hero.ref, feats=(10,), successes=(4, 4), remove=mud)
+        assert roll.request.dice_count == 2
 
     def test_a_failure_changes_nothing(self, fight) -> None:
         f = band(fight)
@@ -382,7 +396,7 @@ class TestBattleForInterference:
         )
         assert hero.main_action_used
 
-    def test_it_does_one_thing_or_the_other(self, fight) -> None:
+    def test_it_does_exactly_one_thing(self, fight) -> None:
         f = band(fight)
         hero = f.state.active_heroes()[0]
         with pytest.raises(StateError, match="either removes"):
@@ -393,7 +407,7 @@ class TestBattleForInterference:
                 hero.ref,
                 ctx=f.ctx,
                 rng=ScriptedRandomness(),
-                remove=Complication(level=Interference.MODERATELY_HINDERED),
+                impose=Interference.MODERATELY_HINDERED,
                 gain=Interference.MODERATE_ADVANTAGE,
             )
 
