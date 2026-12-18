@@ -66,7 +66,8 @@ TASK_STANCE: dict[CombatTask, Stance] = {
 TASK_ABILITY: dict[CombatTask, AbilityId] = {
     CombatTask.INTIMIDATE_FOE: AbilityId("awe"),
     CombatTask.RALLY_COMRADES: AbilityId("enhearten"),
-    CombatTask.PROTECT_COMPANION: BATTLE,
+    # Core rules p. 103: Protect Companion is an ATHLETICS roll, not BATTLE.
+    CombatTask.PROTECT_COMPANION: AbilityId("athletics"),
     CombatTask.PREPARE_SHOT: AbilityId("scan"),
 }
 

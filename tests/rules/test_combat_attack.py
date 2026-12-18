@@ -412,6 +412,25 @@ class TestRollingTheAttack:
         assert rng.exhausted, "rating 3 plus the drive die"
         assert foe.total_drive == before - 1
 
+    def test_forward_target_gives_close_attacks_a_die_but_not_ranged(self, fight) -> None:
+        # Core rules p. 96: the stance modifier on attacks *against* a hero is close combat
+        # only. Rating 3, +1d close against a Forward hero; ranged stays at 3.
+        import dataclasses
+
+        f, hero, foe = duel(fight, stance=Stance.FORWARD)
+        close = adversary_attack_form(foe, foe.template.attacks[0])
+        decl = AttackDeclaration(attacker=foe.instance_id, target=hero.id, form=close)
+        rng = ScriptedRandomness(feats=[5], successes=[1, 1, 1, 1])
+        roll_attack(f.state, decl, ctx=f.ctx, rng=rng)
+        assert rng.exhausted, "close: rating 3 + Forward die"
+
+        f, hero, foe = duel(fight, stance=Stance.FORWARD)
+        shot = dataclasses.replace(close, ranged=True)
+        decl = AttackDeclaration(attacker=foe.instance_id, target=hero.id, form=shot)
+        rng = ScriptedRandomness(feats=[5], successes=[1, 1, 1])
+        roll_attack(f.state, decl, ctx=f.ctx, rng=rng)
+        assert rng.exhausted, "ranged: rating 3 only"
+
     def test_an_adversarys_icons_are_inverted(self, fight) -> None:
         # 12.4: one boolean, one code path.
         f, hero, foe = duel(fight)

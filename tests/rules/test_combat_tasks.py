@@ -61,7 +61,7 @@ class TestTaskTable:
         assert [str(TASK_ABILITY[t]) for t in CombatTask] == [
             "awe",
             "enhearten",
-            "battle",
+            "athletics",
             "scan",
         ]
 

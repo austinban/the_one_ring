@@ -139,7 +139,8 @@ def may_take_rearward(state: CombatState, hero: CombatantId) -> bool:
 
 Both conditions must hold. The LM may waive them when the terrain makes ranged attacks
 easier — a narrow ledge, a mountain path — or when the Company heavily outnumbers the foe
-(roughly three adventurers per human-sized enemy, or five per larger-than-human enemy).
+(at least two adventurers per human-sized enemy, or four per larger-than-human enemy; core
+rules, third printing, p. 95).
 Expose as `RearwardOverride` on the round input. At least one Cultural Virtue relaxes the
 companion requirement to one; that comes through `STANCE_OPTIONS`.
 
@@ -413,7 +414,7 @@ given round.**
 | +1 icon | also those in **Open** |
 | +2 icons | all heroes in any **close combat** stance |
 
-**Protect Companion** — Defensive stance. Roll **BATTLE**. Names another hero in a close
+**Protect Companion** — Defensive stance. Roll **ATHLETICS** (core rules p. 103). Names another hero in a close
 combat stance. The next attack aimed at the protected hero loses `−1d`, **plus another
 `−1d` per Success icon**.
 

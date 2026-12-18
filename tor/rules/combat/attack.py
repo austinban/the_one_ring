@@ -358,7 +358,7 @@ class AttackRoll:
         return self.roll.icons if self.hit else 0
 
 
-def _stance_dice(attacker: Combatant, target: Combatant) -> tuple[int, int]:
+def _stance_dice(attacker: Combatant, target: Combatant, *, ranged: bool) -> tuple[int, int]:
     """Stance modifiers on an attack (``08.2.3``), as ``(bonus, penalty)``.
 
     Forward attacks with ``+1d``. Defensive loses a die **per opponent engaging you** — per
@@ -372,7 +372,9 @@ def _stance_dice(attacker: Combatant, target: Combatant) -> tuple[int, int]:
             bonus += 1
         elif attacker.stance is Stance.DEFENSIVE:
             penalty += len(attacker.engaged_with)
-    if target.is_hero and not attacker.is_hero:
+    # Core rules p. 96: the target-side modifier applies to *close combat* attacks only;
+    # a foe standing back and shooting at a Forward hero gains nothing from it.
+    if target.is_hero and not attacker.is_hero and not ranged:
         if target.stance is Stance.FORWARD:
             bonus += 1
         elif target.stance is Stance.DEFENSIVE:
@@ -398,7 +400,7 @@ def roll_attack(
     if decl.spend_drive:
         attacker.adversary.spend_drive(decl.spend_drive)
 
-    stance_bonus, stance_penalty = _stance_dice(attacker, target)
+    stance_bonus, stance_penalty = _stance_dice(attacker, target, ranged=decl.form.ranged)
     flags = attacker.round_flags
     bonus = (
         decl.bonus_dice
