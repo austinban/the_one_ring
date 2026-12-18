@@ -215,6 +215,19 @@ class TestMandatoryVectors:
         recompute_conditions(hero, ctx=ctx)
         assert not hero.conditions.weary
 
+    def test_imposed_weary_holds_until_lifted(self) -> None:
+        # A Revelation episode (14.6): Weary whatever Endurance and Load say.
+        hero = make_hero(endurance=20)
+        ctx = make_ctx(hero)
+        recompute_conditions(hero, ctx=ctx)
+        assert not hero.conditions.weary
+        hero.conditions.imposed_weary = True
+        recompute_conditions(hero, ctx=ctx)
+        assert hero.conditions.weary
+        hero.conditions.imposed_weary = False
+        recompute_conditions(hero, ctx=ctx)
+        assert not hero.conditions.weary
+
     def test_carried_versus_cached_treasure(self) -> None:
         # 19.4: cache 60 of 90 — Standard of Living stays Prosperous, Load drops by 60.
         hero = make_hero(treasure=TreasureHoldings(carried=90))

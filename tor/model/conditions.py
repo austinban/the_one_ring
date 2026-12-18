@@ -45,6 +45,9 @@ class ConditionSet:
     weary: bool = False
     miserable: bool = False
     wounded: bool = False
+    #: Weary imposed by the Loremaster whatever Endurance and Load say, until lifted (a
+    #: Revelation episode, ``14.6``). ``recompute_conditions`` ORs it into ``weary``.
+    imposed_weary: bool = False
 
     def has(self, condition: Condition) -> bool:
         return bool(getattr(self, condition.value))

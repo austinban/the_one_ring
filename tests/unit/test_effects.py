@@ -1042,3 +1042,25 @@ class TestRemainingBranches:
         )
         request = build_request(actor, None, bus=actor.effects)
         assert request.favoured_sources == () and request.ill_favoured_sources == ()
+
+
+class TestRevelationSupport:
+    """Pieces a Revelation episode needs (``14.6``)."""
+
+    def test_a_negative_dice_effect_takes_a_die_away(self) -> None:
+        actor = FakeCharacter(ratings={"lore": 3})
+        actor.effects.register(
+            build_effect(EffectId("frying_pan"), EffectKind.VIRTUE, "bonus_dice", {"dice": -1}),
+            EffectSource.acquired(),
+        )
+        request = build_request(
+            actor, AbilityId("lore"), bus=actor.effects, target_number=14, purpose=RollPurpose.SKILL
+        )
+        assert request.dice_count == 2
+
+    def test_target_culture_matches_the_target(self) -> None:
+        predicate = build_predicate({"target_culture": "dwarves_of_durins_folk"})
+        assert predicate is not None
+        assert predicate(ctx(target=FakeCharacter(culture="dwarves_of_durins_folk")))
+        assert not predicate(ctx(target=FakeCharacter(culture="elves_of_lindon")))
+        assert not predicate(ctx())

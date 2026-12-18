@@ -294,7 +294,7 @@ def recompute_conditions(hero: Hero, *, ctx: RulesContext) -> list[Event]:
     which is what lets every other function in this module end by calling it.
     """
     load = recompute_load(hero, ctx=ctx)
-    weary = hero.endurance <= load
+    weary = hero.endurance <= load or hero.conditions.imposed_weary
     miserable = hero.shadow >= hero.hope
 
     events: list[Event] = []

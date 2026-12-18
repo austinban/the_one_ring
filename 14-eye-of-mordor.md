@@ -218,6 +218,17 @@ The `council_resistance_step` op needs the council subsystem to accept a pending
 adjustment. Because subsystems may not import one another (`01.1`), route it through
 campaign state: `Campaign.pending_modifiers`, consumed by `council.start()`.
 
+### 14.6.1 What the engine provides for the episodes
+
+* **All Skill rolls lose (1d):** a `bonus_dice` effect with `"dice": -1` on the heroes' buses
+  while the situation lasts (a negative bonus already takes a die away).
+* **All heroes Weary:** `ConditionSet.imposed_weary`, ORed into Weary by
+  `recompute_conditions` until the Loremaster lifts it.
+* **Hatred against a Heroic Culture:** `favour_rolls` on attacks with the predicate
+  `{"target_culture": "<culture id>"}`.
+* **Extra Hate or Resolve:** `AdversaryInstance.bonus_drive`, spent first.
+* **Deadly Wound:** the existing `deadly_wound` fell ability, granted to that type for the fight.
+
 ## 14.7 Resetting
 
 > When an Adventuring Phase ends, the tally is **suspended for the length of the Fellowship

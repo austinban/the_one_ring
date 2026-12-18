@@ -84,6 +84,7 @@ def build_predicate(spec: Mapping[str, Any] | None) -> Predicate | None:
         {"not_miserable": true}               an actor condition
         {"scene": "combat"}                   the current scene kind
         {"flag": "flaw_applies"}              a Loremaster ruling in ctx.extra
+        {"target_culture": "<culture id>"}    the roll's target belongs to that culture
         {"any_of": [ ... ]} / {"all_of": [...]}
     """
     if not spec:
@@ -120,6 +121,9 @@ def _single_predicate(key: str, value: Any) -> Predicate:
         return lambda ctx: ctx.ability == value
     if key == "stance":
         return lambda ctx: ctx.stance == value
+    if key == "target_culture":
+        # Hatred aimed at a Heroic Culture (a Revelation episode, ``14.6``).
+        return lambda ctx: str(getattr(ctx.target, "culture", "")) == str(value)
     if key == "flag":
         return lambda ctx: bool(ctx.extra.get(str(value)))
     if key == "not_miserable":
