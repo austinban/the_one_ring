@@ -456,10 +456,11 @@ class TestPerilousAreas:
         apply_step(journey, resolve_step(journey, march(p, journey, feat=9, successes=(6, 6))))
 
         events = exit_perilous_area(journey)
-        assert journey.position == 6, "standing on path[5], so path[6] is the next hex"
+        # p. 111 (EC-030): they resume *from* path[6], the first hex outside, standing on it.
+        assert journey.position == 7
         assert not journey.finished
         assert [e.kind for e in events] == [EventKind.PERILOUS_AREA_CLEARED]
-        assert events[0].payload["remaining"] == 4
+        assert events[0].payload["remaining"] == 3
 
     def test_an_area_running_to_the_destination_ends_the_journey_on_leaving(self, party) -> None:
         p = party()

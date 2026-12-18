@@ -103,6 +103,7 @@ __all__ = [
     "MAX_HEXES_PER_LEG",
     "REGION_POLICY",
     "ROLE_SKILL",
+    "ArrivalRoll",
     "EventDeclaration",
     "EventDetermination",
     "EventTarget",
@@ -181,6 +182,16 @@ class JourneyRole(StrEnum):
 
 #: The Skill each role is challenged on (``10.2``). The Guide's is the Marching Test itself,
 #: which is why ``10.4.1``'s target table never names them.
+#: ``MODIFY_JOURNEY_EVENT_ROLL`` flags that roll the event one region step milder (p. 85).
+REGION_MILDER_FLAGS: frozenset[str] = frozenset({"region_milder", "region_one_step_milder"})
+
+#: One step milder: a Dark Land rolls as Wild, a Wild Land as Border (p. 85).
+MILDER_REGION: Mapping[RegionType, RegionType] = {
+    RegionType.DARK: RegionType.WILD,
+    RegionType.WILD: RegionType.BORDER,
+    RegionType.BORDER: RegionType.BORDER,
+}
+
 ROLE_SKILL: Mapping[JourneyRole, AbilityId] = {
     JourneyRole.GUIDE: TRAVEL,
     JourneyRole.HUNTER: HUNTING,
@@ -683,8 +694,9 @@ def apply_step(journey: Journey, step: JourneyStep) -> list[Event]:
 def exit_perilous_area(journey: Journey) -> list[Event]:
     """Leave the area the Company is standing in (``10.3.3`` step 3).
 
-    Marching Tests resume from the **first hex along the path outside the area's boundary**,
-    so the Company is put down on the area's last hex and the next march counts from there.
+    Marching rolls resume "from the first hex along the journey path outside the
+    boundaries" (p. 111), so the Company is put down **on** that hex and the next march
+    counts from there (EC-030). An area that runs to the destination ends the journey.
     Calling this before the area's Events have been faced is the caller's business: the
     engine cannot tell a resolved event from an unresolved one, and ``01.6`` makes a
     mis-sequenced call a :class:`StateError` only when the engine can see it.
@@ -699,6 +711,11 @@ def exit_perilous_area(journey: Journey) -> list[Event]:
         next_area = journey.path[position].perilous_area
         if next_area is None or next_area.id != area.id:
             break
+        position += 1
+    # Onto the first hex outside the boundary, unless that hex is itself in another
+    # Perilous Area: then the Company waits at the edge, and its next march enters that
+    # area with all its events.
+    if position < len(journey.path) and journey.path[position].perilous_area is None:
         position += 1
 
     journey.position = position
@@ -835,6 +852,7 @@ def determine_event(
     shift = 0
     favoured: list[str] = []
     ill_favoured: list[str] = []
+    milder: list[str] = []
     for contribution in contributions:
         if isinstance(contribution, NumericContribution):
             shift += contribution.delta
@@ -843,6 +861,8 @@ def determine_event(
                 favoured.append(str(contribution.source))
             elif contribution.flag == "ill_favoured":
                 ill_favoured.append(str(contribution.source))
+            elif contribution.flag in REGION_MILDER_FLAGS:
+                milder.append(str(contribution.source))
     ctx.consume(hero.id, contributions, hook_ctx)
 
     if favoured and ill_favoured:
@@ -854,6 +874,11 @@ def determine_event(
     elif ill_favoured:
         policy = FeatDicePolicy.ILL_FAVOURED
         source = ill_favoured[0]
+    elif milder:
+        # p. 85, Memory of Ancient Days: one step milder, not "as if Border" (EC-027).
+        region = MILDER_REGION[hex_.region]
+        policy = REGION_POLICY[region]
+        source = milder[0] if region is not hex_.region else f"region_{region.value}"
     else:
         policy = REGION_POLICY[hex_.region]
         source = f"region_{hex_.region.value}"
@@ -1072,7 +1097,9 @@ def apply_event(
 
     if outcome.fatigue:
         for hero in company:
-            events += change_fatigue(hero, outcome.fatigue, ChangeSource.JOURNEY, ctx=ctx)
+            events += change_fatigue(
+                hero, outcome.fatigue, ChangeSource.JOURNEY, ctx=ctx, detail="journey_event"
+            )
 
     for op in outcome.ops:
         events += _apply_op(
@@ -1176,7 +1203,7 @@ def _apply_op(
     source = ChangeSource.JOURNEY
     for hero in _recipients(op, journey, outcome, heroes):
         if op.kind is OpKind.FATIGUE:
-            events += change_fatigue(hero, op.points, source, ctx=ctx)
+            events += change_fatigue(hero, op.points, source, ctx=ctx, detail="journey_event_extra")
         elif op.kind is OpKind.HOPE:
             events += change_hope(hero, op.points, source, ctx=ctx)
         elif op.kind is OpKind.ENDURANCE:
@@ -1301,12 +1328,26 @@ class JourneyEndOutcome:
     warnings: tuple[Warning_, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class ArrivalRoll:
+    """How one hero makes the end-of-journey TRAVEL roll (p. 111): the usual options.
+
+    Paying for a Hope spend is the caller's business, as with every other roll.
+    """
+
+    spend_hope: bool = False
+    support: SupportInput | None = None
+    bonus_dice: int = 0
+    penalty_dice: int = 0
+
+
 def end_journey(
     journey: Journey,
     heroes: Sequence[Hero],
     rng: Randomness,
     *,
     ctx: RulesContext,
+    arrival: Mapping[HeroId, ArrivalRoll] | None = None,
 ) -> JourneyEndOutcome:
     """Settle the Fatigue a journey leaves behind (``10.6``).
 
@@ -1322,6 +1363,8 @@ def end_journey(
     Fatigue the hero had not yet gained.
 
     Takes ``ctx`` on top of ``10.6``'s signature, like every other rule that touches a bus.
+    ``arrival`` carries each hero's roll options — Hope, support, bonus dice — since normal
+    roll options apply to the TRAVEL roll (p. 111, EC-032).
     """
     if not journey.finished:
         raise StateError(
@@ -1335,14 +1378,17 @@ def end_journey(
 
     for hero in heroes:
         if forced:
-            events += change_fatigue(hero, forced, ChangeSource.JOURNEY, ctx=ctx)
+            events += change_fatigue(
+                hero, forced, ChangeSource.JOURNEY, ctx=ctx, detail="forced_march"
+            )
         before = hero.fatigue
 
         from_mount = _mount_relief(hero, journey, ctx=ctx)
         if from_mount:
             events += change_fatigue(hero, -from_mount, ChangeSource.JOURNEY, ctx=ctx)
 
-        roll = _travel_relief_roll(hero, rng, ctx=ctx)
+        options = (arrival or {}).get(hero.id, ArrivalRoll())
+        roll = _travel_relief_roll(hero, rng, ctx=ctx, options=options)
         from_roll = roll.magnitude(FATIGUE_RELIEF_BASE)
         from_effects = _journey_end_relief(hero, ctx=ctx)
         if from_roll or from_effects:
@@ -1402,7 +1448,9 @@ def _mount_relief(hero: Hero, journey: Journey, *, ctx: RulesContext) -> int:
     return max(0, min(hero.fatigue, vigour.value))
 
 
-def _travel_relief_roll(hero: Hero, rng: Randomness, *, ctx: RulesContext) -> RollResult:
+def _travel_relief_roll(
+    hero: Hero, rng: Randomness, *, ctx: RulesContext, options: ArrivalRoll | None = None
+) -> RollResult:
     """``10.6`` step 2 — a TRAVEL roll, which each hero *may* make.
 
     The roll is offered to everyone rather than only to the Guide: ``10.6`` says "each hero".
@@ -1410,6 +1458,7 @@ def _travel_relief_roll(hero: Hero, rng: Randomness, *, ctx: RulesContext) -> Ro
     ``ON_ROLL_RESOLVED`` may care and the alternative is a branch that silently skips dice a
     test has scripted.
     """
+    options = options or ArrivalRoll()
     request = build_request(
         hero,
         TRAVEL,
@@ -1418,6 +1467,10 @@ def _travel_relief_roll(hero: Hero, rng: Randomness, *, ctx: RulesContext) -> Ro
             hero.attributes.score(ability_attribute(TRAVEL)), short_campaign=ctx.short_campaign
         ),
         purpose=RollPurpose.SKILL,
+        spend_hope=options.spend_hope,
+        support=options.support,
+        bonus_dice=options.bonus_dice,
+        penalty_dice=options.penalty_dice,
         weary=hero.conditions.weary,
         eye_is_auto_failure=hero.conditions.miserable,
         scene=ctx.scene,

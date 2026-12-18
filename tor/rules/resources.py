@@ -491,7 +491,12 @@ def _gain_hope(hero: Hero, amount: int, source: ChangeSource, *, ctx: RulesConte
 
 
 def change_fatigue(
-    hero: Hero, delta: int, source: ChangeSource, *, ctx: RulesContext
+    hero: Hero,
+    delta: int,
+    source: ChangeSource,
+    *,
+    ctx: RulesContext,
+    detail: str | None = None,
 ) -> list[Event]:
     """Move Fatigue, floored at zero (``07.4``, ``10.7``).
 
@@ -502,12 +507,20 @@ def change_fatigue(
     amount, and a ``no_fatigue`` flag cancels it entirely. The hook fires here rather than
     in journey because ``07.1`` makes this the only writer of Fatigue, and ``04.7`` forbids
     a subsystem re-implementing a rule that already has a home.
+
+    ``detail`` narrows the source for effects that care which Fatigue it is: a journey
+    passes ``journey_event``, ``journey_event_extra`` or ``forced_march``, so Cram can take
+    1 off each Journey Event without touching a forced march (p. 81, EC-028). It reaches
+    the hook as ``detail`` and as a ``fatigue_<detail>`` flag for predicates.
     """
     events: list[Event] = []
     gained = delta
     if delta > 0:
         bus = ctx.bus(hero.id)
-        hook_ctx = ctx.hook_context(Hook.MODIFY_FATIGUE_GAIN, hero, source=str(source))
+        named: dict[str, Any] = {"detail": detail}
+        if detail:
+            named[f"fatigue_{detail}"] = True
+        hook_ctx = ctx.hook_context(Hook.MODIFY_FATIGUE_GAIN, hero, source=str(source), **named)
         contributions = bus.collect(Hook.MODIFY_FATIGUE_GAIN, hook_ctx)
         if any(
             isinstance(c, FlagContribution) and c.flag == "no_fatigue" and c.value

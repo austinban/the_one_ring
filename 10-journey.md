@@ -142,7 +142,8 @@ When a marching roll would carry the Company into or across a Perilous Area:
 2. Before leaving, it must face a number of Events equal to the **Peril rating**. All
    normal event rules apply.
 3. Marching Tests then resume from the **first hex along the path outside the area's
-   boundary**.
+   boundary** (p. 111): the Company stands on that hex. If that hex lies in another
+   Perilous Area, the Company waits at the edge and its next march enters it.
 
 An area may supply its own event table; if so, use it instead of the standard table for
 those events. This is why `LookupTable` selection must be a parameter to event resolution
@@ -185,9 +186,12 @@ Modifiers to this roll:
 * The *Ponder Storied and Figured Maps* undertaking applies a **+1 shift to the Feat die
   result** until the next Fellowship Phase. Implement with `LookupTable.lookup(shift=+1)`
   (`02.2`), which leaves icon faces untouched.
-* One Cultural Virtue makes events targeting its holder resolve **as if in a Border
-  Land** — i.e. Favoured — regardless of the actual region.
-* A Patron benefit does the same for a defined geographic area.
+* *Memory of Ancient Days* (p. 85) makes events targeting its holder resolve **one region
+  step milder**: a Dark Land as Wild, a Wild Land as Border. Express it as a
+  `region_milder` flag on `MODIFY_JOURNEY_EVENT_ROLL`.
+* A Patron benefit (pp. 52, 219) makes events in a defined area resolve **as if in a
+  Border Land** regardless of the actual region: a `favoured` flag, which replaces the
+  region's policy.
 
 All flow through `MODIFY_JOURNEY_EVENT_ROLL`.
 
@@ -246,7 +250,8 @@ In order:
 
 1. **Mount reduction.** Each hero with a mount reduces their Fatigue by the mount's
    **Vigour** rating.
-2. **TRAVEL roll.** Each hero may further reduce Fatigue by **1, plus 1 per Success icon**
+2. **TRAVEL roll.** Normal roll options apply (Hope, support; `end_journey(arrival=…)`).
+   Each hero may further reduce Fatigue by **1, plus 1 per Success icon**
    (pattern P3).
 3. **Residual Fatigue** is recorded on the character sheet and is shed at **1 point per
    prolonged rest taken in a sheltered, safe refuge** — explicitly not while on the road.
@@ -277,6 +282,10 @@ def journey_days(journey: Journey) -> int:
 * **Forced march**: count **one day per two hexes** instead of one per hex, but **each hero
   gains 1 additional Fatigue per day of forced march**.
 * `day_adjustments` accumulates the ±1 day results from Mishap and Short Cut events.
+
+Ruling (EC-031): on a forced march every day the journey takes is a day of forced march,
+so its Fatigue equals the final day count — hard terrain, Mishap and Short Cut included,
+and after any mounted halving.
 
 Mounted and forced-march are not additive in an obvious way; treat forced march as
 replacing the base rate and apply the mounted halving afterwards only if both are declared.

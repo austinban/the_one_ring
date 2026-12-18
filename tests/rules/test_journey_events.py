@@ -156,8 +156,9 @@ class TestDeterminingTheEvent:
         assert determination.policy is policy
         assert determination.roll.request.purpose is RollPurpose.JOURNEY_EVENT
 
-    def test_a_cultural_virtue_resolves_as_if_in_a_border_land(self, party, pack) -> None:
-        # 10.4.2: "regardless of the actual region" — the flag *replaces* the policy. Under
+    def test_a_favoured_flag_resolves_as_if_in_a_border_land(self, party, pack) -> None:
+        # The patron shape (pp. 52, 219): "regardless of the actual region" — the flag
+        # *replaces* the policy. Under
         # 02.3.2's cancellation a Dark Land plus this Virtue would give a normal roll.
         p = party()
         p.register("scout", "example_cv_ancient_days", EffectSource.culture("example_folk"))
@@ -169,6 +170,41 @@ class TestDeterminingTheEvent:
         assert rng.exhausted
         assert determination.policy is FeatDicePolicy.FAVOURED
         assert determination.roll.kept_feat == 7, "the better of the two, not the worse"
+
+    @pytest.mark.parametrize(
+        ("region", "policy", "feats"),
+        [
+            (RegionType.DARK, FeatDicePolicy.NORMAL, [4]),
+            (RegionType.WILD, FeatDicePolicy.FAVOURED, [4, 7]),
+            (RegionType.BORDER, FeatDicePolicy.FAVOURED, [4, 7]),
+        ],
+    )
+    def test_memory_of_ancient_days_is_one_step_milder(
+        self, party, pack, region, policy, feats
+    ) -> None:
+        # p. 85 (EC-027): Dark rolls as Wild and Wild as Border — not "as if Border".
+        from tor.effects.library import build_effect
+
+        p = party()
+        p.buses[HeroId("scout")].register(
+            build_effect(
+                "memory_of_ancient_days",
+                "cultural_virtue",
+                "set_flag",
+                {"hook": "MODIFY_JOURNEY_EVENT_ROLL", "flag": "region_milder", "value": "elf"},
+            ),
+            EffectSource.culture("example_folk"),
+        )
+        rng = ScriptedRandomness(feats=feats)
+        determination = determine_event(
+            p["scout"],
+            Hex(index=0, terrain=TerrainKind.EASY, region=region),
+            rng,
+            ctx=p.ctx,
+            table=pack.table("journey_events"),
+        )
+        assert rng.exhausted, rng.remaining
+        assert determination.policy is policy
 
     def test_an_undertaking_shifts_the_result_rather_than_adding_a_die(self, party, pack) -> None:
         # 10.4.2: Ponder Storied and Figured Maps is +1 to the *result*, via 02.2's shift.
@@ -515,6 +551,33 @@ class TestApplyingTheEvent:
         assert events[-1].kind is EventKind.JOURNEY_EVENT_RESOLVED
         assert events[-1].payload["fatigue"] == 2
         assert events[-1].rolls == (outcome.determination.roll, outcome.roll)
+
+    def test_cram_takes_one_off_each_journey_events_fatigue(self, party) -> None:
+        # p. 81 (EC-028): the hook can tell an event's Fatigue from a forced march's.
+        from tor.effects.library import build_effect
+        from tor.rules.resources import ChangeSource, change_fatigue
+
+        p = party()
+        p.buses[HeroId("scout")].register(
+            build_effect(
+                "cram",
+                "cultural_virtue",
+                "numeric_modifier",
+                {
+                    "hook": "MODIFY_FATIGUE_GAIN",
+                    "delta": -1,
+                    "predicate": {"flag": "fatigue_journey_event"},
+                },
+            ),
+            EffectSource.culture("example_folk"),
+        )
+        journey = trek(p)
+        outcome = _resolved(p, journey, "ill_choices", 2, feat=1)
+        apply_event(journey, outcome, p.heroes, ctx=p.ctx)
+        assert p["scout"].fatigue == 1
+        assert {h.fatigue for k, h in p.heroes.items() if k != "scout"} == {2}
+        change_fatigue(p["scout"], 1, ChangeSource.JOURNEY, ctx=p.ctx, detail="forced_march")
+        assert p["scout"].fatigue == 2, "a forced march is not a Journey Event"
 
     def test_a_suppressed_event_charges_nobody(self, party) -> None:
         p = party()
@@ -872,6 +935,24 @@ class TestEndingTheJourney:
         outcome = end_journey(journey, list(p.heroes.values()), rng, ctx=p.ctx)
         assert rng.exhausted
         assert all(r.from_roll == 0 and r.residual == 4 for r in outcome.relief)
+
+    def test_a_hero_may_spend_hope_on_the_arrival_roll(self, party) -> None:
+        # p. 111 (EC-032): normal roll options apply to the TRAVEL roll.
+        from tor.rules.journey import ArrivalRoll
+
+        p = party()
+        journey = self.finish(trek(p, count=4))
+        heroes = list(p.heroes.values())
+        first = heroes[0]
+        # Two Success dice each, plus one for the first hero's Hope.
+        rng = ScriptedRandomness(feats=[1] * len(heroes), successes=[1] * (2 * len(heroes) + 1))
+        outcome = end_journey(
+            journey, heroes, rng, ctx=p.ctx, arrival={first.id: ArrivalRoll(spend_hope=True)}
+        )
+        assert rng.exhausted, rng.remaining
+        rolls = {r.hero: r.roll for r in outcome.relief}
+        assert rolls[first.id].request.bonus_dice == 1
+        assert all(r.request.bonus_dice == 0 for h, r in rolls.items() if h != first.id)
 
     def test_a_mount_sheds_its_vigour_first(self, party) -> None:
         p = party()
