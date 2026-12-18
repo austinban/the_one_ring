@@ -8,6 +8,7 @@ from tests.rules.conftest import BLADE, MAIL, build_hero
 from tor.content.pack import ContentPack
 from tor.dice import FeatFace, ScriptedRandomness
 from tor.effects.bus import EffectBus, EffectSource
+from tor.effects.hooks import Hook
 from tor.errors import RuleViolation
 from tor.events import EventKind
 from tor.model.gear import Craftsmanship, MagicalItem, MagicalItemKind, WeaponInstance
@@ -24,13 +25,18 @@ from tor.rules.fellowship import (
 )
 from tor.rules.resources import recompute_load
 from tor.rules.treasure import (
+    Curse,
+    CursedItem,
     HoardGrade,
     add_magical_item,
     check_allocation,
     famous_item_problems,
+    lift_curse,
     magical_find,
     roll_blessings,
     roll_hoard,
+    shadow_taint_points,
+    take_hold,
 )
 
 AWE = AbilityId("awe")
@@ -210,3 +216,112 @@ class TestAwakening:
             visit_treasury(hero, "Orcrist", "Orcrist", pack, bus=bus, ctx=_ctx(pack, hero, bus))
         with pytest.raises(RuleViolation, match="no Famous item"):
             visit_treasury(hero, "Orcrist", str(MAIL), pack, bus=bus, ctx=_ctx(pack, hero, bus))
+
+
+RING = CursedItem(
+    ref="magic:Ring", kind=MagicalItemKind.ARTEFACT, blessings=(AWE,), concerns=("awe",)
+)
+
+
+def _cursed(pack: ContentPack):  # type: ignore[no-untyped-def]
+    hero = build_hero()
+    hero.shadow_path = EffectId("example_path")
+    bus = EffectBus()
+    return hero, bus, _ctx(pack, hero, bus)
+
+
+def _skill(hero, bus, ability=AWE, **kw):  # type: ignore[no-untyped-def]
+    return build_request(hero, ability, bus=bus, purpose=RollPurpose.SKILL, target_number=14, **kw)
+
+
+class TestCurses:
+    def test_weakening_raises_one_attribute_tn_by_two(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        take_hold(Curse.WEAKENING, RING, hero, pack, bus=bus, ctx=ctx, attribute="strength")
+        assert _skill(hero, bus, AWE).target_number == 16  # AWE rolls against STRENGTH
+        assert _skill(hero, bus, AbilityId("lore")).target_number == 14  # WITS
+        lift_curse(Curse.WEAKENING, RING, hero, pack, bus=bus, ctx=ctx)
+        assert _skill(hero, bus, AWE).target_number == 14
+        with pytest.raises(RuleViolation):
+            take_hold(Curse.WEAKENING, RING, hero, pack, bus=bus, ctx=ctx, attribute="valour")
+
+    def test_darken_loses_a_die_and_ill_omen_only_at_councils(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        take_hold(Curse.DARKEN, RING, hero, pack, bus=bus, ctx=ctx)
+        assert _skill(hero, bus).penalty_dice == 1
+        lift_curse(Curse.DARKEN, RING, hero, pack, bus=bus, ctx=ctx)
+        take_hold(Curse.ILL_OMEN, RING, hero, pack, bus=bus, ctx=ctx)
+        assert _skill(hero, bus).penalty_dice == 0
+        council = _skill(hero, bus, extra_hooks=(Hook.MODIFY_COUNCIL_ROLL,))
+        assert council.penalty_dice == 1
+
+    def test_ill_luck_makes_an_eye_fail(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        assert not _skill(hero, bus).eye_is_auto_failure
+        take_hold(Curse.ILL_LUCK, RING, hero, pack, bus=bus, ctx=ctx)
+        assert _skill(hero, bus).eye_is_auto_failure
+
+    def test_malice_forbids_hope_only_on_rolls_concerning_the_item(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        mail = CursedItem(ref="mail", kind=MagicalItemKind.FAMOUS, purposes=("protection",))
+        take_hold(Curse.MALICE, RING, hero, pack, bus=bus, ctx=ctx)
+        take_hold(Curse.MALICE, mail, hero, pack, bus=bus, ctx=ctx)
+        with pytest.raises(RuleViolation, match="Hope"):
+            _skill(hero, bus, spend_hope=True)
+        assert _skill(hero, bus, AbilityId("lore"), spend_hope=True).bonus_dice >= 1
+        with pytest.raises(RuleViolation):
+            build_request(hero, None, bus=bus, purpose=RollPurpose.PROTECTION, spend_hope=True)
+
+    def test_shadow_taint_holds_the_score_up_until_lifted(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        wondrous = CursedItem(
+            ref="magic:Cloak", kind=MagicalItemKind.WONDROUS, blessings=(AWE, AWE)
+        )
+        famous = CursedItem(ref="blade", kind=MagicalItemKind.FAMOUS, qualities=2)
+        assert shadow_taint_points(RING) == 1
+        assert shadow_taint_points(wondrous) == 2
+        assert shadow_taint_points(famous) == 4
+        hero.shadow = 1
+        take_hold(Curse.SHADOW_TAINT, wondrous, hero, pack, bus=bus, ctx=ctx)
+        assert hero.shadow == 3
+        from tor.rules.shadow import RemovalReason, remove_shadow
+
+        remove_shadow(hero, 5, RemovalReason.FELLOWSHIP_PHASE, ctx=ctx)
+        assert hero.shadow == 2  # the taint cannot be removed
+        events = lift_curse(Curse.SHADOW_TAINT, wondrous, hero, pack, bus=bus, ctx=ctx)
+        assert hero.shadow == 0
+        assert events[-1].kind is EventKind.CURSE_LIFTED
+
+    def test_curse_of_weakness_shows_the_worst_flaw_for_a_while(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        events = take_hold(Curse.WEAKNESS, RING, hero, pack, bus=bus, ctx=ctx)
+        assert events[-1].kind is EventKind.CURSE_TAKEN_HOLD
+        assert hero.temporary_flaws == [EffectId("cowardly")]
+        assert hero.flaws == []  # temporary: it does not count toward succumbing
+        assert bus.registered(EffectId("cowardly"))
+        lift_curse(Curse.WEAKNESS, RING, hero, pack, bus=bus, ctx=ctx)
+        assert hero.temporary_flaws == [] and not bus.registered(EffectId("cowardly"))
+
+    def test_narrative_curses_change_no_numbers(self, pack: ContentPack) -> None:
+        hero, bus, ctx = _cursed(pack)
+        for curse in (Curse.HUNTED, Curse.OWNED):
+            take_hold(curse, RING, hero, pack, bus=bus, ctx=ctx)
+        assert bus.effects() == ()
+        req = _skill(hero, bus, spend_hope=True)
+        assert req.penalty_dice == 0 and req.target_number == 14
+
+
+class TestAttributeTn:
+    def test_prowess_lowers_only_its_chosen_attribute(self, pack: ContentPack) -> None:
+        hero = build_hero()
+        bus = EffectBus()
+        prowess = next(
+            i
+            for i, e in pack.effects_of_kind("virtue").items()
+            if e.params.get("hook") == "MODIFY_ATTRIBUTE_TN"
+        )
+        bus.register(
+            pack.instantiate(str(prowess), {"attribute": "wits"}), EffectSource.acquired("v")
+        )
+        assert _skill(hero, bus, AbilityId("lore")).target_number == 13
+        assert _skill(hero, bus, AWE).target_number == 14

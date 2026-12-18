@@ -52,6 +52,7 @@ from tor.effects.hooks import (
     SceneKind,
 )
 from tor.errors import RuleViolation, StateError
+from tor.model.abilities import ability_attribute
 from tor.model.ids import AbilityId, TaskId
 
 __all__ = [
@@ -68,7 +69,9 @@ __all__ = [
     "Support",
     "SupportInput",
     "attribute_tn",
+    "attribute_tn_shift",
     "build_request",
+    "effective_tn_shift",
     "resolve",
 ]
 
@@ -561,17 +564,36 @@ def build_request(
     favoured: list[str] = []
     ill_favoured: list[str] = []
     effect_dice = 0
+    effect_penalty = 0
+    no_hope: list[str] = []
     gathered = list(bus.collect(Hook.MODIFY_ROLL_REQUEST, ctx))
     for hook in extra_hooks:
         gathered += bus.collect(hook, replace(ctx, hook=hook))
     for contribution in gathered:
         if isinstance(contribution, NumericContribution):
-            effect_dice += contribution.delta
+            # A lost die (Darken, Ill-omen: "lose (1d)", 13.8) is a penalty die, kept apart
+            # so a log can say what was lost rather than netting it against bonuses.
+            if contribution.delta < 0:
+                effect_penalty -= contribution.delta
+            else:
+                effect_dice += contribution.delta
         elif isinstance(contribution, FlagContribution):
             if contribution.flag == "favoured":
                 favoured.append(str(contribution.value))
             elif contribution.flag == "ill_favoured":
                 ill_favoured.append(str(contribution.value))
+            elif contribution.flag == "eye_is_auto_failure":
+                # The Ill-luck curse: an Eye fails the roll, as if Miserable (13.8).
+                eye_is_auto_failure = True
+            elif contribution.flag == "no_hope":
+                no_hope.append(str(contribution.source))
+    if spend_hope and no_hope:
+        # The Malice curse: no Hope for bonus dice on a roll concerning the item (13.8).
+        raise RuleViolation(
+            "Hope cannot be spent on this roll",
+            rule_reference="malice_curse",
+            suggestion=f"forbidden by {', '.join(no_hope)}",
+        )
     # p. 20: a roll using one of the hero's Favoured Skills is Favoured. The mark lives on
     # the sheet, not on the bus, so it is read here; adversaries have no such method.
     is_favoured = getattr(character, "is_favoured", None)
@@ -582,6 +604,9 @@ def build_request(
     conditions = getattr(character, "conditions", None)
     if weary and getattr(conditions, "heartened", False):
         weary = False
+
+    if target_number is not None and ability is not None:
+        target_number += attribute_tn_shift(character, ability, bus=bus, ctx=ctx)
 
     total_bonus = bonus_dice + effect_dice
     if spend_hope:
@@ -599,13 +624,44 @@ def build_request(
         favoured_sources=tuple(favoured),
         ill_favoured_sources=tuple(ill_favoured),
         bonus_dice=total_bonus,
-        penalty_dice=penalty_dice,
+        penalty_dice=penalty_dice + effect_penalty,
         weary=weary,
         eye_is_auto_failure=eye_is_auto_failure,
         icon_inverted=icon_inverted,
         magical_success=magical_success,
         purpose=purpose,
     )
+
+
+def attribute_tn_shift(
+    character: Any,
+    ability: AbilityId | str,
+    *,
+    bus: EffectBus,
+    ctx: HookContext | None = None,
+) -> int:
+    """How far effects move the TN of the Attribute this ability rolls against.
+
+    ``MODIFY_ATTRIBUTE_TN`` (``02.3.8``): the Prowess Virtue lowers one TN by 1, the
+    Weakening curse raises one by 2. A roll against a TN that is not an Attribute's (an
+    ability the model does not map) is not moved.
+    """
+    try:
+        attribute = ability_attribute(AbilityId(str(ability)))
+    except KeyError:
+        return 0
+    return effective_tn_shift(character, attribute.value, bus=bus, ctx=ctx)
+
+
+def effective_tn_shift(
+    character: Any, attribute: str, *, bus: EffectBus, ctx: HookContext | None = None
+) -> int:
+    """The ``MODIFY_ATTRIBUTE_TN`` shift for one Attribute, by name — for a sheet to show."""
+    base = ctx or HookContext(hook=Hook.MODIFY_ATTRIBUTE_TN, actor=character)
+    tn_ctx = replace(
+        base, hook=Hook.MODIFY_ATTRIBUTE_TN, extra={**base.extra, "attribute": attribute}
+    )
+    return bus.apply_numeric(Hook.MODIFY_ATTRIBUTE_TN, tn_ctx, 0).value
 
 
 def _support_dice(support: SupportInput) -> int:

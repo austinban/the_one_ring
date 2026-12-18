@@ -22,6 +22,8 @@ from tor.model.abilities import SKILL_GROUP_ORDER, SkillGroup
 from tor.model.gear import Craftsmanship, MagicalItem, MagicalItemKind
 from tor.model.hero import Hero
 from tor.model.ids import AbilityId, EffectId
+from tor.rules.context import RulesContext
+from tor.rules.shadow import RemovalReason, ShadowSource, gain_shadow, remove_shadow
 
 __all__ = [
     "BLESSING_DICE",
@@ -283,3 +285,205 @@ def famous_item_problems(
                 f"{kinds[q].name} shares a descriptor with an Enchanted Reward on the item"
             )
     return problems
+
+
+# -- Cursed items (13.8, pp. 167-168) -------------------------------------------------------
+
+
+class Curse(StrEnum):
+    """The book's example Curses (p. 167-168), in its order."""
+
+    WEAKNESS = "curse_of_weakness"
+    DARKEN = "darken"
+    HUNTED = "hunted"
+    ILL_LUCK = "ill_luck"
+    ILL_OMEN = "ill_omen"
+    MALICE = "malice"
+    OWNED = "owned"
+    SHADOW_TAINT = "shadow_taint"
+    WEAKENING = "weakening"
+
+
+#: Curses whose whole effect is the Loremaster's to play out: who comes hunting, and what
+#: happens in the owner's presence, are story, not numbers.
+NARRATIVE_CURSES = frozenset({Curse.HUNTED, Curse.OWNED})
+
+#: Attributes a Weakening curse may raise the TN of (p. 168).
+WEAKENING_TN = 2
+
+
+@dataclass(frozen=True, slots=True)
+class CursedItem:
+    """What a Curse needs to know of the item that carries it.
+
+    ``qualities`` is a Famous item's Enchanted Rewards, woken or dormant: Shadow Taint
+    counts them once, when the curse takes hold, so a quality waking later does not deepen
+    it (EC-054). ``concerns`` are the rolls Malice forbids Hope on — the Blessed Skills, or
+    the weapon's Combat Proficiency; ``purposes`` covers the armour's PROTECTION roll.
+    """
+
+    ref: str
+    kind: MagicalItemKind
+    blessings: tuple[AbilityId, ...] = ()
+    qualities: int = 0
+    concerns: tuple[str, ...] = ()
+    purposes: tuple[str, ...] = ()
+
+
+def curse_source(item: CursedItem) -> EffectSource:
+    """A curse's effects stand apart from the item's Blessings, so lifting one leaves those."""
+    return EffectSource.item(f"{item.ref}#curse")
+
+
+def shadow_taint_points(item: CursedItem) -> int:
+    """1 per Blessing on an artefact or wondrous item; 2 per Enchanted Reward on Famous gear."""
+    if item.kind is MagicalItemKind.FAMOUS:
+        return 2 * item.qualities
+    return len(item.blessings)
+
+
+def worst_flaw(hero: Hero, pack: ContentPack) -> EffectId:
+    """The last Flaw on the hero's own Shadow Path — what a Curse of Weakness displays."""
+    if hero.shadow_path is None:
+        raise RuleViolation(f"{hero.name} has no Shadow Path", rule_reference="curse_of_weakness")
+    return EffectId(str(pack.shadow_path(str(hero.shadow_path)).steps[-1]))
+
+
+def curse_effects(
+    curse: Curse,
+    item: CursedItem,
+    hero: Hero,
+    pack: ContentPack,
+    *,
+    attribute: str | None = None,
+) -> list[tuple[EffectId, Effect]]:
+    """The effects a curse registers while it holds. Narrative curses register none."""
+    base = f"curse_{item.ref}_{curse.value}".replace(" ", "_").replace(":", "_").lower()
+    eid = EffectId(base)
+
+    def made(factory: str, params: Mapping[str, object]) -> list[tuple[EffectId, Effect]]:
+        return [(eid, build_effect(eid, EffectKind.CURSE, factory, params))]
+
+    match curse:
+        case Curse.WEAKNESS:
+            flaw = worst_flaw(hero, pack)
+            return [(flaw, pack.instantiate(str(flaw)))]
+        case Curse.DARKEN:
+            # "all appropriate rolls ... lose (1d)" — the Loremaster decides when it is
+            # revealed by making the curse take hold or not (EC-054).
+            return made("numeric_modifier", {"hook": "MODIFY_ROLL_REQUEST", "delta": -1})
+        case Curse.ILL_LUCK:
+            return made("set_flag", {"hook": "MODIFY_ROLL_REQUEST", "flag": "eye_is_auto_failure"})
+        case Curse.ILL_OMEN:
+            return made("numeric_modifier", {"hook": "MODIFY_COUNCIL_ROLL", "delta": -1})
+        case Curse.MALICE:
+            parts: list[Mapping[str, object]] = []
+            if item.concerns:
+                parts.append({"abilities": list(item.concerns)})
+            parts += [{"purpose": p} for p in item.purposes]
+            if not parts:
+                return []
+            return made(
+                "set_flag",
+                {"hook": "MODIFY_ROLL_REQUEST", "flag": "no_hope", "predicate": {"any_of": parts}},
+            )
+        case Curse.SHADOW_TAINT:
+            return made(
+                "numeric_modifier",
+                {"hook": "MODIFY_SHADOW_FLOOR", "delta": shadow_taint_points(item)},
+            )
+        case Curse.WEAKENING:
+            if attribute not in {"strength", "heart", "wits"}:
+                raise RuleViolation(
+                    "a Weakening curse raises the TN of STRENGTH, HEART or WITS",
+                    rule_reference="weakening_attribute",
+                )
+            return made(
+                "numeric_modifier",
+                {"hook": "MODIFY_ATTRIBUTE_TN", "delta": WEAKENING_TN, "attribute": attribute},
+            )
+        case _:
+            return []
+
+
+def register_curse(
+    curse: Curse,
+    item: CursedItem,
+    hero: Hero,
+    pack: ContentPack,
+    *,
+    bus: EffectBus,
+    attribute: str | None = None,
+) -> None:
+    """Put a held curse's effects back on a rebuilt hero — no Shadow, no events."""
+    for effect_id, effect in curse_effects(curse, item, hero, pack, attribute=attribute):
+        if not bus.registered(effect_id):
+            bus.register(effect, curse_source(item))
+    if curse is Curse.WEAKNESS:
+        flaw = worst_flaw(hero, pack)
+        if flaw not in hero.temporary_flaws:
+            hero.temporary_flaws.append(flaw)
+
+
+def take_hold(
+    curse: Curse,
+    item: CursedItem,
+    hero: Hero,
+    pack: ContentPack,
+    *,
+    bus: EffectBus,
+    ctx: RulesContext,
+    attribute: str | None = None,
+) -> list[Event]:
+    """The curse's trigger is met and it takes hold of the bearer (p. 167).
+
+    Shadow Taint raises the score at once and holds it there: the points "cannot be removed
+    or healed" until the Curse is lifted, which a ``MODIFY_SHADOW_FLOOR`` of the same size
+    keeps true through every later removal and bout of madness.
+    """
+    register_curse(curse, item, hero, pack, bus=bus, attribute=attribute)
+    events: list[Event] = []
+    if curse is Curse.SHADOW_TAINT:
+        events += gain_shadow(hero, shadow_taint_points(item), ShadowSource.OTHER, ctx=ctx).events
+    events.append(
+        Event(
+            kind=EventKind.CURSE_TAKEN_HOLD,
+            actor=hero.id,
+            payload={"curse": curse.value, "item": item.ref, "attribute": attribute},
+        )
+    )
+    return events
+
+
+def lift_curse(
+    curse: Curse,
+    item: CursedItem,
+    hero: Hero,
+    pack: ContentPack,
+    *,
+    bus: EffectBus,
+    ctx: RulesContext,
+    held: bool = True,
+) -> list[Event]:
+    """The Curse is lifted and the item is an ordinary magical item again (p. 167).
+
+    ``held`` says whether it had taken hold; a latent curse lifted before its trigger was
+    ever met has nothing to undo. Shadow Taint's points go with it — down to whatever
+    floor remains, never below the Scars.
+    """
+    bus.unregister_source(curse_source(item))
+    if curse is Curse.WEAKNESS:
+        flaw = worst_flaw(hero, pack)
+        if flaw in hero.temporary_flaws:
+            hero.temporary_flaws.remove(flaw)
+    events: list[Event] = []
+    if held and curse is Curse.SHADOW_TAINT:
+        events += remove_shadow(hero, shadow_taint_points(item), RemovalReason.EFFECT, ctx=ctx)
+    events.append(
+        Event(
+            kind=EventKind.CURSE_LIFTED,
+            actor=hero.id,
+            payload={"curse": curse.value, "item": item.ref},
+        )
+    )
+    return events

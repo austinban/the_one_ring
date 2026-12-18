@@ -525,7 +525,7 @@ class TestTheInteraction:
         g.register("speaker", "example_ill_omen", EffectSource.acquired("curse"))
         council = g.council()
         outcome = g.introduce(council, script=([10], [4]))
-        assert outcome.roll.request.bonus_dice == -1
+        assert outcome.roll.request.penalty_dice == 1  # a lost die is a penalty die
         assert outcome.roll.request.dice_count == 1
 
     def test_a_weary_hero_rolls_weary(self, gathering) -> None:

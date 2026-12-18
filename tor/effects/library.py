@@ -83,6 +83,8 @@ def build_predicate(spec: Mapping[str, Any] | None) -> Predicate | None:
         {"environment": "underground"}        the same, named
         {"not_miserable": true}               an actor condition
         {"scene": "combat"}                   the current scene kind
+        {"ability": "awe"}                    the roll's ability
+        {"abilities": ["awe", "song"]}        any of these abilities
         {"flag": "flaw_applies"}              a Loremaster ruling in ctx.extra
         {"target_culture": "<culture id>"}    the roll's target belongs to that culture
         {"any_of": [ ... ]} / {"all_of": [...]}
@@ -119,6 +121,10 @@ def _single_predicate(key: str, value: Any) -> Predicate:
         return lambda ctx: ctx.purpose == value
     if key == "ability":
         return lambda ctx: ctx.ability == value
+    if key == "abilities":
+        # A Malice curse on an item names every roll that concerns it (``13.8``).
+        names = {str(v) for v in value}
+        return lambda ctx: ctx.ability is not None and str(ctx.ability) in names
     if key == "stance":
         return lambda ctx: ctx.stance == value
     if key == "target_culture":
@@ -197,8 +203,20 @@ def numeric_modifier(effect_id: EffectId, kind: EffectKind, params: Mapping[str,
     """
     hook = _hook(params, effect_id)
     delta = int(params.get("delta", 0))
+    # A chosen Attribute (Prowess, Weakening) narrows the effect to that Attribute's TN.
+    # The roll names the Attribute it is made against in ``ctx.extra["attribute"]``.
+    wanted = params.get("attribute")
+    attributes = (
+        None
+        if wanted is None
+        else {str(a) for a in wanted}
+        if isinstance(wanted, (list, tuple))
+        else {str(wanted)}
+    )
 
-    def listen(ctx: HookContext) -> Contribution:
+    def listen(ctx: HookContext) -> Contribution | None:
+        if attributes is not None and str(ctx.extra.get("attribute", "")) not in attributes:
+            return None
         return NumericContribution(source=effect_id, delta=delta)
 
     return _effect(effect_id, kind, {hook: listen}, params)

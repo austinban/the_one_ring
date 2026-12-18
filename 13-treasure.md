@@ -403,6 +403,28 @@ Two implementation notes:
   because the hero is not actually Miserable and should not be treated as such elsewhere.
   Split the `RollRequest` field name accordingly — call it `eye_is_auto_failure` and have
   both the Miserable condition and Ill-luck set it. Update `02.3.1` naming to match.
-* **Shadow Taint** is a floor on the Shadow score, not a one-off gain. Model as a
-  `MODIFY_SHADOW_FLOOR` contribution consulted by `recompute_conditions`, so that removing
-  Shadow in a Fellowship Phase cannot drop below it.
+* **Shadow Taint** raises the score **and** holds it there (p. 168: the score is
+  "augmented", and the increase "cannot be removed or healed"). A floor alone would do
+  nothing to a hero with no Shadow. So when the curse takes hold the hero gains the points
+  at once (no Shadow Test), and a `MODIFY_SHADOW_FLOOR` contribution of the same size keeps
+  every later removal and bout of madness from taking them away. Lifting the curse drops the
+  floor and removes the same points, never below the Scars.
+
+**As built** (`tor.rules.treasure`): `Curse`, `CursedItem`, `curse_effects`, `take_hold`,
+`register_curse` (rebuild, no Shadow or events) and `lift_curse`. Curse effects register under
+their own source, `item:<ref>#curse`, so lifting a curse leaves the item's Blessings and
+qualities in place. Rules settled along the way:
+
+* Shadow Taint on Famous gear counts its Enchanted Rewards woken **or dormant**, once, when
+  the curse takes hold; a quality waking later does not deepen it.
+* Darken's "appropriate rolls" are the Loremaster's judgement: while it holds, every roll the
+  bearer makes loses `(1d)`, and the Loremaster lets it take hold only while the item is
+  revealed.
+* A lost die is a **penalty** die: negative `MODIFY_ROLL_REQUEST` contributions go to
+  `penalty_dice`, not a negative bonus.
+* Malice names the rolls it touches through the `abilities` predicate (Blessed Skills or the
+  weapon's Combat Proficiency) or `purpose: protection` for armour, and `build_request`
+  refuses `spend_hope` on them.
+* `MODIFY_ATTRIBUTE_TN` is applied in `build_request` to any roll with a TN and an ability
+  that maps to an Attribute; `numeric_modifier` honours a chosen `attribute` param, so
+  Prowess and Weakening each touch only their one Attribute.
