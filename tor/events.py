@@ -58,6 +58,9 @@ class EventKind(StrEnum):
     FATIGUE_CHANGED = "fatigue_changed"
     TREASURE_CHANGED = "treasure_changed"
     TREASURE_MOVED = "treasure_moved"
+    #: Carried Load rose above maximum Endurance (core rules p. 49). Legal to record, but
+    #: the hero cannot actually carry it: the caller must cache or shed the excess.
+    LOAD_CAPACITY_EXCEEDED = "load_capacity_exceeded"
     CONDITION_CHANGED = "condition_changed"
     HERO_UNCONSCIOUS = "hero_unconscious"
     HERO_DYING = "hero_dying"

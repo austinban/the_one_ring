@@ -48,10 +48,12 @@ from tor.rules.resources import (
     TreasurePlace,
     ZeroEnduranceOutcome,
     advance_injury_recovery,
+    carried_load,
     change_endurance,
     change_fatigue,
     change_hope,
     change_treasure,
+    load_capacity,
     move_treasure,
     prolonged_rest,
     recompute_conditions,
@@ -552,6 +554,53 @@ class TestFatigue:
         bus.register(numeric("cram", Hook.MODIFY_FATIGUE_GAIN, -1), EffectSource.acquired("virtue"))
         change_fatigue(hero, -1, ChangeSource.PROLONGED_REST, ctx=make_ctx(hero, bus=bus))
         assert hero.fatigue == 2
+
+
+class TestLoadCapacity:
+    """Core rules p. 49: carried Load may not exceed maximum Endurance (EC-004)."""
+
+    def test_carried_load_excludes_fatigue(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=10), fatigue=3)
+        ctx = make_ctx(hero)
+        assert carried_load(hero, ctx=ctx) == 10
+        assert recompute_load(hero, ctx=ctx) == 13
+
+    def test_capacity_is_max_endurance(self) -> None:
+        assert load_capacity(make_hero()) == 25
+
+    def test_crossing_capacity_emits_one_event(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=20))
+        events = change_treasure(hero, 10, ChangeSource.TREASURE_FOUND, ctx=make_ctx(hero))
+        exceeded = [e for e in events if e.kind is EventKind.LOAD_CAPACITY_EXCEEDED]
+        assert len(exceeded) == 1
+        assert exceeded[0].payload == {"carried_load": 30, "capacity": 25, "excess": 5}
+        assert hero.treasure.carried == 30  # soft rule: applied, then flagged
+
+    def test_reaching_capacity_exactly_is_fine(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=20))
+        events = change_treasure(hero, 5, ChangeSource.TREASURE_FOUND, ctx=make_ctx(hero))
+        assert EventKind.LOAD_CAPACITY_EXCEEDED not in kinds(events)
+
+    def test_already_over_capacity_is_not_repeated(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=30))
+        events = change_treasure(hero, 5, ChangeSource.TREASURE_FOUND, ctx=make_ctx(hero))
+        assert EventKind.LOAD_CAPACITY_EXCEEDED not in kinds(events)
+
+    def test_moving_treasure_onto_your_back_can_exceed_capacity(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=20, on_mounts=10))
+        events = move_treasure(
+            hero, 10, origin=TreasurePlace.ON_MOUNTS, destination=TreasurePlace.CARRIED,
+            ctx=make_ctx(hero),
+        )
+        assert EventKind.LOAD_CAPACITY_EXCEEDED in kinds(events)
+
+    def test_caching_never_trips_it(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=30))
+        events = move_treasure(
+            hero, 10, origin=TreasurePlace.CARRIED, destination=TreasurePlace.CACHED,
+            ctx=make_ctx(hero),
+        )
+        assert EventKind.LOAD_CAPACITY_EXCEEDED not in kinds(events)
 
 
 class TestTreasure:

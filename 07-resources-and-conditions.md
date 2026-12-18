@@ -81,6 +81,15 @@ def recompute_load(hero: Hero) -> int:
 **What does not count:** travelling gear and ordinary personal effects. Useful Items are
 not Load-rated either.
 
+**Capacity.** A hero can carry a total Load **up to their maximum Endurance** (core rules,
+third printing, p. 49). `carried_load(hero)` is war gear plus carried Treasure — Fatigue is
+excluded, since it is weariness rather than something carried — and `load_capacity(hero)`
+is `max_endurance`. The cap is a **soft rule**: `change_treasure` and `move_treasure` apply
+the change and emit `LOAD_CAPACITY_EXCEEDED` when it takes carried Load from within
+capacity to above it. The session layer or LM then has the excess cached or shed; the
+engine does not refuse the change, because a hoard is often found before the heroes decide
+what to leave behind.
+
 **Treasure carried vs. stored.** Heroes may cache Treasure rather than carry it; pack
 animals carry up to 10 points of Treasure Load each. Model:
 

@@ -225,6 +225,41 @@ def recompute_load(hero: Hero, *, ctx: RulesContext) -> int:
     return war_gear + treasure_load(hero) + hero.fatigue
 
 
+def carried_load(hero: Hero, *, ctx: RulesContext) -> int:
+    """War gear plus carried Treasure, without Fatigue.
+
+    The quantity core rules p. 49 caps at maximum Endurance ("an adventurer can carry a
+    total Load up to the character's maximum Endurance"). Fatigue is excluded because it is
+    weariness, not something carried; it still counts toward Weary via ``recompute_load``.
+    """
+    return recompute_load(hero, ctx=ctx) - hero.fatigue
+
+
+def load_capacity(hero: Hero) -> int:
+    """The most Load a hero can carry: their maximum Endurance (core rules p. 49)."""
+    return hero.max_endurance.value
+
+
+def _capacity_events(hero: Hero, before: int, *, ctx: RulesContext) -> list[Event]:
+    """One ``LOAD_CAPACITY_EXCEEDED`` when a change takes carried Load over capacity.
+
+    A soft rule: the change is applied and recorded, and the event tells the caller (the
+    session layer, the LM's screen) that the excess must be cached or shed. Emitted only on
+    the crossing, so a hero already over capacity who drops some Treasure is not nagged.
+    """
+    after = carried_load(hero, ctx=ctx)
+    capacity = load_capacity(hero)
+    if before <= capacity < after:
+        return [
+            Event(
+                kind=EventKind.LOAD_CAPACITY_EXCEEDED,
+                actor=hero.id,
+                payload={"carried_load": after, "capacity": capacity, "excess": after - capacity},
+            )
+        ]
+    return []
+
+
 def recompute_conditions(hero: Hero, *, ctx: RulesContext) -> list[Event]:
     """Re-derive Weary and Miserable, emitting an event for each flip (``07.5``).
 
@@ -497,6 +532,7 @@ def change_treasure(
     than is held in that place is a ``RuleViolation`` rather than a negative balance.
     """
     holdings = hero.treasure
+    load_before = carried_load(hero, ctx=ctx)
     before = getattr(holdings, str(where))
     after = before + delta
     if after < 0:
@@ -521,6 +557,7 @@ def change_treasure(
                 },
             )
         )
+    events += _capacity_events(hero, load_before, ctx=ctx)
     events += recompute_conditions(hero, ctx=ctx)
     return events
 
@@ -559,6 +596,7 @@ def move_treasure(
             rule_reference="treasure_move",
         )
 
+    load_before = carried_load(hero, ctx=ctx)
     hero.treasure = _with_place(hero, origin, available - amount)
     hero.treasure = _with_place(
         hero, destination, getattr(hero.treasure, str(destination)) + amount
@@ -576,6 +614,7 @@ def move_treasure(
             },
         )
     ]
+    events += _capacity_events(hero, load_before, ctx=ctx)
     events += recompute_conditions(hero, ctx=ctx)
     return events
 
