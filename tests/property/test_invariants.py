@@ -184,6 +184,9 @@ class TestRollPipeline:
     @given(request=requests())
     def test_the_kept_die_is_one_of_those_rolled(self, request: RollRequest) -> None:
         result = resolve(request, roller_for(request))
+        if request.magical_success:  # core rules p. 21: no Feat die at all
+            assert result.feat_dice == () and result.kept_feat is None
+            return
         assert result.kept_feat in result.feat_dice
         assert len(result.feat_dice) in (1, 2)
 

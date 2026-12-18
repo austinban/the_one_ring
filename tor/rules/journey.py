@@ -865,7 +865,7 @@ def determine_event(
         ),
         rng,
     )
-    row = table.lookup(roll.kept_feat, shift=shift)
+    row = table.lookup(roll.table_feat, shift=shift)
     return EventDetermination(
         event=_read_event_row(row, table_id=table.id), roll=roll, policy=policy, shift=shift
     )

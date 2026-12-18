@@ -946,10 +946,10 @@ def _wound(
         ),
         rng,
     )
-    row = table.lookup(roll.kept_feat)
+    row = table.lookup(roll.table_feat)
     severity = WoundSeverity(str(row["severity"]))
     days = row.get("days")
-    injury_days = roll.kept_feat if days is Sentinel.ROLL else int(days or 0)
+    injury_days = roll.table_feat if days is Sentinel.ROLL else int(days or 0)
     return WoundOutcome(
         severity=severity,
         injury_days=int(injury_days) if severity is WoundSeverity.SEVERE else 0,

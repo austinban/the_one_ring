@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import pytest
 
 from tor.dice import FeatFace, FeatValue, ScriptedRandomness
-from tor.errors import RuleViolation
+from tor.errors import RuleViolation, StateError
 from tor.model.ids import AbilityId, TaskId
 from tor.rolls import (
     AttemptLedger,
@@ -148,16 +148,33 @@ class TestResolutionMatrix:
         assert result.outcome is Outcome.SUCCESS
         assert result.auto is AutoKind.AUTO_SUCCESS
 
-    def test_r5_magical_success_ignores_the_tn_but_still_rolls(self) -> None:
+    def test_r5_magical_success_ignores_the_tn_and_rolls_no_feat_die(self) -> None:
+        # Core rules p. 21: only the Success dice are rolled. An empty Feat queue proves
+        # resolve() never asks for a Feat die (ScriptedRandomness raises if drained).
         result = roll(
             RollRequest(rating=2, target_number=99, magical_success=True),
-            feats=[1],
+            feats=[],
             successes=[6, 3],
         )
         assert result.outcome is Outcome.SUCCESS
         assert result.auto is AutoKind.MAGICAL
+        assert result.feat_dice == () and result.kept_feat is None
         assert len(result.success_dice) == 2  # degree still matters
         assert result.degree is Degree.GREAT_SUCCESS
+
+    def test_r5b_magical_success_ignores_favoured_and_miserable(self) -> None:
+        result = roll(
+            RollRequest(rating=1, target_number=99, magical_success=True,
+                        favoured_sources=("f",), eye_is_auto_failure=True),
+            feats=[],
+            successes=[2],
+        )
+        assert result.outcome is Outcome.SUCCESS and result.feat_dice == ()
+
+    def test_r5c_table_feat_refuses_a_magical_roll(self) -> None:
+        result = roll(RollRequest(rating=0, magical_success=True), feats=[], successes=[])
+        with pytest.raises(StateError):
+            _ = result.table_feat
 
     def test_r6_two_favoured_one_ill_favoured_is_normal(self) -> None:
         req = RollRequest(favoured_sources=("a", "b"), ill_favoured_sources=("c",))

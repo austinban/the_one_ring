@@ -51,7 +51,7 @@ from tor.effects.hooks import (
     NumericContribution,
     SceneKind,
 )
-from tor.errors import RuleViolation
+from tor.errors import RuleViolation, StateError
 from tor.model.ids import AbilityId, TaskId
 
 __all__ = [
@@ -160,7 +160,8 @@ class RollRequest:
     eye_is_auto_failure: bool = False
     #: True for servants of the Shadow, whose two icon faces swap meaning (``12.4``).
     icon_inverted: bool = False
-    #: Bypasses the Target Number entirely; the Success dice are still rolled (``02.3.7``).
+    #: Bypasses the Target Number entirely. Only the Success dice are rolled, for degree;
+    #: no Feat die is rolled at all (``02.3.7``; core rules p. 21).
     magical_success: bool = False
     purpose: RollPurpose = RollPurpose.GENERIC
 
@@ -199,8 +200,9 @@ class RollResult:
     """The outcome of one roll, carrying everything needed to audit the number."""
 
     request: RollRequest
+    #: Empty, and ``kept_feat`` None, for a magical success: no Feat die is rolled.
     feat_dice: tuple[FeatValue, ...]
-    kept_feat: FeatValue
+    kept_feat: FeatValue | None
     success_dice: tuple[SuccessDie, ...]
     total: int
     outcome: Outcome
@@ -232,6 +234,17 @@ class RollResult:
             return 1
         return 2 if self.icons == 1 else 3
 
+    @property
+    def table_feat(self) -> FeatValue:
+        """The kept Feat face, for rolls that must have one (tables, severity, events).
+
+        Only a magical success rolls no Feat die, and no table roll is ever magical, so
+        reaching this with ``kept_feat`` None is a caller bug, not a game state.
+        """
+        if self.kept_feat is None:
+            raise StateError("a magical success rolls no Feat die (02.3.7; core rules p. 21)")
+        return self.kept_feat
+
     def feat_numeric_value(self, shift: int = 0) -> FeatValue:
         """The kept Feat face, for table lookup and the Piercing Blow check.
 
@@ -243,9 +256,10 @@ class RollResult:
         threshold of 10. Table lookups clamp because tables have no row for 11; the
         Piercing Blow check does not, because it is a comparison.
         """
-        if isinstance(self.kept_feat, FeatFace):
-            return self.kept_feat
-        return self.kept_feat + shift
+        kept = self.table_feat
+        if isinstance(kept, FeatFace):
+            return kept
+        return kept + shift
 
 
 def _roll_feat_dice(req: RollRequest, rng: Randomness) -> tuple[tuple[FeatValue, ...], FeatValue]:
@@ -266,7 +280,7 @@ def _roll_feat_dice(req: RollRequest, rng: Randomness) -> tuple[tuple[FeatValue,
 
 
 def _decide_outcome(
-    req: RollRequest, kept: FeatValue, total: int
+    req: RollRequest, kept: FeatValue | None, total: int
 ) -> tuple[Outcome, AutoKind | None]:
     """The outcome precedence of ``02.3.4``, in its stated strict order.
 
@@ -298,13 +312,20 @@ def _degree_for(outcome: Outcome, icons: int) -> Degree:
 
 def resolve(req: RollRequest, rng: Randomness) -> RollResult:
     """Resolve one roll. The single entry point for every die in the game."""
-    feat_dice, kept = _roll_feat_dice(req, rng)
+    feat_dice: tuple[FeatValue, ...]
+    kept: FeatValue | None
+    if req.magical_success:
+        # Core rules p. 21: roll only the Success dice, for degree, and ignore the total.
+        # No Feat die means no Eye, so nothing keyed off rolling one can trigger.
+        feat_dice, kept = (), None
+    else:
+        feat_dice, kept = _roll_feat_dice(req, rng)
     success_dice = tuple(rng.success() for _ in range(req.dice_count))
 
     # Icons are unaffected by Weary: 6 is a solid face, so a Weary hero still scores on it.
     icons = sum(1 for die in success_dice if die.has_icon)
 
-    feat_contribution = feat_numeric(kept, inverted=req.icon_inverted)
+    feat_contribution = 0 if kept is None else feat_numeric(kept, inverted=req.icon_inverted)
     success_contribution = sum(
         0 if (req.weary and die.is_outlined) else die.face for die in success_dice
     )

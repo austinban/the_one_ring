@@ -286,7 +286,7 @@ def roll_endurance_loss(
         **policy_sources(LOSS_POLICY[level], source=f"loss_{level}"),  # type: ignore[arg-type]
     )
     roll = resolve(request, rng)
-    row = table.lookup(roll.kept_feat)
+    row = table.lookup(roll.table_feat)
     return _read_loss_row(row, roll, table_id=table.id)
 
 

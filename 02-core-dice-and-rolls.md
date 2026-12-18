@@ -208,7 +208,9 @@ rank; the appropriateness is an LM input (`support_approved: bool`).
 def resolve(req: RollRequest, rng: Randomness) -> RollResult:
 ```
 
-1. **Roll Feat dice** per policy: 1 die for NORMAL, 2 for FAVOURED/ILL_FAVOURED.
+1. **Roll Feat dice** per policy: 1 die for NORMAL, 2 for FAVOURED/ILL_FAVOURED — or
+   **none at all** when `magical_success` is set (`2.3.7`), in which case `feat_dice` is
+   empty and `kept_feat` is `None`.
    Selection uses an ordering where, with `icon_inverted=False`,
    `EYE < 1 < 2 < … < 10 < RUNE`; with `icon_inverted=True`, `RUNE < 1 < … < 10 < EYE`.
    FAVOURED keeps the maximum under that ordering, ILL_FAVOURED the minimum. Retain both
@@ -236,8 +238,8 @@ def resolve(req: RollRequest, rng: Randomness) -> RollResult:
    so the ordering is defensive rather than load-bearing — but state it explicitly so no
    implementer invents a conflict.
 
-   Note that `magical_success` bypasses the TN but the Success dice are still rolled,
-   because the icon count still matters for degree of success.
+   Note that `magical_success` bypasses the TN and rolls no Feat die, but the Success dice
+   are still rolled, because the icon count still matters for degree of success.
 
 6. **Degree of success** (only meaningful when outcome is `SUCCESS`):
 
@@ -322,8 +324,11 @@ rest as recorded flags on the outcome so a UI can display them.
 ### 2.3.7 Magical success
 
 A character with an applicable magical talent or artefact may spend 1 Hope **before** a
-Skill roll to make it a magical success: the action passes regardless of TN. The Success
-dice are still rolled to determine degree.
+Skill roll to make it a magical success: the action passes regardless of TN. Only the
+Success dice are rolled, to determine degree; **no Feat die is rolled** (core rules, third
+printing, p. 21). With no Feat die there is no eye result, so nothing keyed off rolling
+the eye can trigger on a magical success. Table rolls read `RollResult.table_feat`, which
+raises `StateError` for a magical result rather than returning `None`.
 
 Engine rules:
 * `magical_success` is only legal when the `EffectBus` reports at least one effect
