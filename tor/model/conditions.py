@@ -48,6 +48,9 @@ class ConditionSet:
     #: Weary imposed by the Loremaster whatever Endurance and Load say, until lifted (a
     #: Revelation episode, ``14.6``). ``recompute_conditions`` ORs it into ``weary``.
     imposed_weary: bool = False
+    #: Heartened by a song (``15.8``): the hero ignores the effects of being Weary for the
+    #: rest of the venture. Weary itself stays set, so Load is unchanged; rolls skip it.
+    heartened: bool = False
 
     def has(self, condition: Condition) -> bool:
         return bool(getattr(self, condition.value))

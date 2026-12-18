@@ -578,6 +578,11 @@ def build_request(
     if ability is not None and callable(is_favoured) and is_favoured(ability):
         favoured.append(FAVOURED_SKILL_SOURCE)
 
+    # 15.8: a hero heartened by a song ignores Weary for the venture; the condition stays.
+    conditions = getattr(character, "conditions", None)
+    if weary and getattr(conditions, "heartened", False):
+        weary = False
+
     total_bonus = bonus_dice + effect_dice
     if spend_hope:
         total_bonus += INSPIRED_HOPE_DICE if _is_inspired(bus, ctx) else HOPE_DICE

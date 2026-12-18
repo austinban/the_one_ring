@@ -892,7 +892,12 @@ def _protection(
         return ProtectionOutcome(wounded=True, roll=None, automatic=True)
 
     armour, modifier, favoured, condition_immune = _protection_profile(target, ctx=ctx)
-    weary = target.is_hero and target.hero.conditions.weary and not condition_immune
+    weary = (
+        target.is_hero
+        and target.hero.conditions.weary
+        and not target.hero.conditions.heartened  # a song (15.8)
+        and not condition_immune
+    )
     miserable = target.is_hero and target.hero.conditions.miserable and not condition_immune
     request = RollRequest(
         rating=armour,

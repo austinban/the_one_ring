@@ -127,6 +127,7 @@ class EventKind(StrEnum):
     VIRTUE_GAINED = "virtue_gained"
     REWARD_GAINED = "reward_gained"
     UNDERTAKING_TAKEN = "undertaking_taken"
+    HERO_HEARTENED = "hero_heartened"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

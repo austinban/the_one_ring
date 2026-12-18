@@ -310,10 +310,12 @@ def sing(company: Company, song: Song, venture: SceneKind, singer: Hero,
     ...
 ```
 
-The "ignore Weary" effect applies to **everyone succeeding in the roll**; implement as a
-scene-scoped `FlagContribution` suppressing the Weary treatment inside `rolls.resolve()`
-(specifically, outlined Success dice count normally again). It does not clear the Weary
-condition — Load is unchanged and the flag reappears when the venture ends.
+Each hero makes their own SONG roll (p. 123: "heroes succeeding in the roll"), and the
+"ignore Weary" effect applies to **each hero who succeeds**. Implemented as
+`ConditionSet.heartened`, which `build_request` and the PROTECTION roll read to drop the
+Weary treatment. It does not clear the Weary condition: Load is unchanged, and
+`end_venture` clears the flag when the venture ends. The functions are `write_song`,
+`begin_song` (marks the song spent before any roll), `hearten` and `reset_songs`.
 
 Reset `spent` on all songs at the start of each Adventuring Phase.
 

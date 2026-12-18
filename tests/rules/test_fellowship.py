@@ -252,3 +252,36 @@ class TestUndertakings:
         phase.owed["a"] = ["virtue"]
         phase.undertakings.append(("heal_scars", "a"))
         assert FellowshipPhase.from_json(phase.to_json()) == phase
+
+
+class TestSongs:
+    def test_write_and_sing_once(self) -> None:
+        from tor.effects.hooks import SceneKind
+        from tor.rules.fellowship import begin_song, reset_songs, write_song
+
+        songs: list = []
+        song = write_song(songs, "The Road Goes Ever On", "walking_song")
+        with pytest.raises(RuleViolation, match="already knows"):
+            write_song(songs, "the road goes ever on", "lay")
+        with pytest.raises(RuleViolation, match="not a"):
+            write_song(songs, "Odd", "dirge")
+        with pytest.raises(RuleViolation, match="suits"):
+            begin_song(song, SceneKind.COUNCIL)
+        begin_song(song, SceneKind.JOURNEY)
+        with pytest.raises(RuleViolation, match="already been sung"):
+            begin_song(song, SceneKind.JOURNEY)
+        reset_songs(songs)
+        assert not song.spent
+
+    def test_heartened_hero_ignores_weary_on_rolls(self, pack: ContentPack) -> None:
+        from tor.rolls import build_request
+        from tor.rules.fellowship import end_venture, hearten
+
+        hero = build_hero()
+        hero.conditions.weary = True
+        assert build_request(hero, AWE, bus=EffectBus(), weary=True).weary
+        hearten(hero)
+        assert not build_request(hero, AWE, bus=EffectBus(), weary=True).weary
+        assert hero.conditions.weary  # the condition itself stays
+        end_venture([hero])
+        assert build_request(hero, AWE, bus=EffectBus(), weary=True).weary

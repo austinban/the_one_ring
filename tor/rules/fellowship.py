@@ -22,10 +22,11 @@ from typing import Any
 
 from tor.content.pack import ContentPack
 from tor.effects.bus import EffectBus, EffectSource
-from tor.effects.hooks import Hook, HookContext
+from tor.effects.hooks import Hook, HookContext, SceneKind
 from tor.errors import RuleViolation
 from tor.events import Event, EventKind
 from tor.model.abilities import COMBAT_PROFICIENCIES, SKILLS, VALOUR, WISDOM
+from tor.model.company import Song, SongKind
 from tor.model.hero import Hero, RewardInstance
 from tor.model.ids import AbilityId, EffectId
 from tor.rules.context import RulesContext
@@ -36,21 +37,27 @@ __all__ = [
     "HEAL_SCARS_COST",
     "HEIR_RESERVE_MAX",
     "POINTS_PER_SESSION",
+    "SONG_VENTURE",
     "Advancement",
     "FellowshipPhase",
     "Gain",
     "award_session",
     "begin_fellowship_phase",
+    "begin_song",
     "buy_rank",
+    "end_venture",
     "gain_reward",
     "gain_virtue",
+    "hearten",
     "owed",
     "rank_cost",
     "refresh_derived",
     "remove_phase_shadow",
+    "reset_songs",
     "take_undertaking",
     "undertaking_slots",
     "validate_undertakings",
+    "write_song",
 ]
 
 #: ``15.3``: three of each per session attended.
@@ -621,3 +628,69 @@ def take_undertaking(
         0, Event(kind=EventKind.UNDERTAKING_TAKEN, actor=hero.id if hero else None, payload=payload)
     )
     return events
+
+
+# -- songs (15.8) -------------------------------------------------------------------------
+
+#: Which venture each kind of song suits.
+SONG_VENTURE: Mapping[SongKind, SceneKind] = {
+    SongKind.LAY: SceneKind.COUNCIL,
+    SongKind.SONG_OF_VICTORY: SceneKind.COMBAT,
+    SongKind.WALKING_SONG: SceneKind.JOURNEY,
+}
+
+
+def write_song(songs: list[Song], title: str, kind: str) -> Song:
+    """Add a song to the Company's list: the Write a Song undertaking's result."""
+    title = title.strip()
+    if not title:
+        raise RuleViolation("a song needs a title", rule_reference="song_title")
+    try:
+        song_kind = SongKind(kind)
+    except ValueError:
+        raise RuleViolation(
+            f"{kind!r} is not a Lay, a Song of Victory or a Walking-song",
+            rule_reference="song_kind",
+        ) from None
+    if any(s.title.casefold() == title.casefold() for s in songs):
+        raise RuleViolation(f"the Company already knows {title!r}", rule_reference="song_title")
+    song = Song(title=title, kind=song_kind)
+    songs.append(song)
+    return song
+
+
+def begin_song(song: Song, venture: SceneKind) -> Song:
+    """Strike up a song for the venture under way. It is spent whatever the rolls show.
+
+    The heroes then make SONG rolls; each who succeeds is :func:`hearten`-ed.
+    """
+    if SONG_VENTURE[song.kind] is not venture:
+        raise RuleViolation(
+            f"{song.title!r} suits a {SONG_VENTURE[song.kind]}, not a {venture}",
+            rule_reference="song_venture",
+        )
+    if song.spent:
+        raise RuleViolation(
+            f"{song.title!r} has already been sung this Adventuring Phase",
+            rule_reference="song_once_per_phase",
+        )
+    song.spent = True
+    return song
+
+
+def hearten(hero: Hero) -> Event:
+    """A hero whose SONG roll succeeded ignores Weary until the venture ends."""
+    hero.conditions.heartened = True
+    return Event(kind=EventKind.HERO_HEARTENED, actor=hero.id, payload={})
+
+
+def end_venture(heroes: Sequence[Hero]) -> None:
+    """The venture is over: the song's comfort fades."""
+    for hero in heroes:
+        hero.conditions.heartened = False
+
+
+def reset_songs(songs: Sequence[Song]) -> None:
+    """Every song may be sung again in the new Adventuring Phase."""
+    for song in songs:
+        song.spent = False
