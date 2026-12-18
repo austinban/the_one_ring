@@ -1,6 +1,6 @@
 # 15 — Fellowship Phases and Progression
 
-Modules: `tor.rules.fellowship`, `tor.rules.progression`.
+Module: `tor.rules.fellowship` (advancement lives there too; the per-phase caps tie them).
 
 ---
 
@@ -151,13 +151,13 @@ The **heirloom** mechanism (`06.12`) is the only exception. `transfer_item()` mu
 
 ### 15.4.2 Virtues
 
-Standard Virtues may each be **acquired multiple times**, should a player wish. Their
-shapes:
+Each Virtue, standard or Cultural, can be acquired **only once** (core rules p. 80).
+Their shapes:
 
 | Effect |
 |---|
 | Raise maximum **Hope** by 2 |
-| Raise maximum **Endurance** by 2 |
+| Raise maximum **Endurance** by 2, or by the hero's **WISDOM** if higher |
 | Raise **Parry** by 1 |
 | Lower one **Attribute TN** by 1 |
 | Choose two Skills and make them **Favoured** |
@@ -172,8 +172,9 @@ or Cultural, can be taken twice (core rules p. 80). Validate `hero.culture == vi
 Two automatic effects, in this order:
 
 **1. Hope.** Every hero recovers Hope equal to their **HEART** score. At **Yule** they
-recover **all** of it. One culture's blessing modifies this to **half HEART, rounding up**
-— routed through `MODIFY_HOPE_RECOVERY` (`07.3`).
+recover **all** of it. One culture's blessing limits ordinary (not Yule) recovery to **half
+HEART, rounding up**, routed through `MODIFY_HOPE_RECOVERY` (`07.3`). Yule recovery is routed
+as `ChangeSource.YULE`, so a predicate on `route_fellowship_phase` leaves it alone.
 
 **2. Shadow.** If the Adventuring Phase produced what can be considered a positive outcome
 in the fight against the Shadow, every member of the Company removes Shadow points. The LM
@@ -254,7 +255,8 @@ Mechanical consequences of Yule, collected:
 * Each hero earns **bonus Skill points equal to their WITS rating**.
 * Hope is recovered **in full** rather than by HEART.
 * **Each player** chooses an undertaking, rather than one for the Company.
-* Four undertakings become available that are otherwise not.
+* Three undertakings become available that are otherwise not (Heal Scars, Raise an Heir,
+  Recount a Story).
 * The LM should update the Company on changes in the world — news tailored to their
   circumstances and whereabouts, which seeds the next Adventuring Phase.
 

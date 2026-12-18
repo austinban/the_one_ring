@@ -106,6 +106,8 @@ class ChangeSource(StrEnum):
     PROLONGED_REST = "prolonged_rest"
     FELLOWSHIP = "fellowship"
     FELLOWSHIP_PHASE = "fellowship_phase"
+    #: Yule's full recovery, kept apart so a limit on Fellowship Phase recovery skips it.
+    YULE = "yule"
     HOPE_SPEND = "hope_spend"
     EFFECT = "effect"
     TREASURE_FOUND = "treasure_found"

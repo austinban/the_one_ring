@@ -120,6 +120,14 @@ class EventKind(StrEnum):
     COMPANY_REVEALED = "company_revealed"
     REVELATION_RESOLVED = "revelation_resolved"
 
+    # -- the Fellowship Phase and advancement (``15``) ----------------------------------
+    EXPERIENCE_AWARDED = "experience_awarded"
+    FELLOWSHIP_PHASE_BEGAN = "fellowship_phase_began"
+    RANK_BOUGHT = "rank_bought"
+    VIRTUE_GAINED = "virtue_gained"
+    REWARD_GAINED = "reward_gained"
+    UNDERTAKING_TAKEN = "undertaking_taken"
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Event:

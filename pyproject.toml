@@ -121,7 +121,7 @@ modules = [
     "tor.rules.endeavour",
     # "tor.rules.treasure",
     "tor.rules.eye",
-    # "tor.rules.fellowship",
+    "tor.rules.fellowship",
 ]
 
 [[tool.importlinter.contracts]]
