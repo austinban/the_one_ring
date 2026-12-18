@@ -115,6 +115,11 @@ class EventKind(StrEnum):
     JOURNEY_INTERRUPTED = "journey_interrupted"
     JOURNEY_ENDED = "journey_ended"
 
+    # -- the Eye of Mordor (``14``) -----------------------------------------------------
+    EYE_AWARENESS_CHANGED = "eye_awareness_changed"
+    COMPANY_REVEALED = "company_revealed"
+    REVELATION_RESOLVED = "revelation_resolved"
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Event:

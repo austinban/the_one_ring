@@ -43,7 +43,7 @@ because the Enemy watches most closely those he hates or fears most.
 def starting_awareness(company: Company, heroes: Sequence[Hero]) -> int:
     base = max(CULTURE_AWARENESS[h.culture] for h in heroes)   # highest entry only
     base += sum(1 for h in heroes if h.valour >= 4)
-    base += 2 * count_famous_items(heroes)
+    base += count_famous_items(heroes)
     return base
 ```
 
@@ -54,7 +54,7 @@ Three components:
    conspicuous folk, up through 1 and 2 as more notable kindreds are present. The per-culture
    values are content data on the culture (`eye_awareness_weight`), not a hardcoded table.
 2. **+1 for each hero with VALOUR 4 or more.**
-3. **+2 for each Famous Weapon or Armour carried** by members of the Company — the spies of
+3. **+1 for each Famous Weapon or Armour carried** (core rules p. 170) by members of the Company — the spies of
    the Enemy are drawn to powerful weapons.
 
 LM characters travelling with the Company are **not** normally counted for this purpose.
@@ -66,7 +66,7 @@ context and filter (`08.15`).
 
 | Trigger | Increase |
 |---|---|
-| **Rolling eyes** — a player's die roll **outside of combat** produces an eye icon, whether the roll succeeded or failed | +1 |
+| **Rolling eyes** — a player's die roll **outside of combat** produces an eye icon, whether the roll succeeded or failed. Read the **kept** Feat die: an Eye discarded from a Favoured roll was not produced | +1 |
 | **Shadow gain** — a hero gains one or more Shadow points **outside of combat** | +1 per point |
 | **Using magic** — a lesser effect | +1 |
 | — a major spell | +2 |
@@ -232,7 +232,15 @@ Two distinct behaviours, both needed:
 * **Recalculated** at the start of the next Adventuring Phase via `starting_awareness()`,
   which picks up any change in composition, VALOUR, or Famous items acquired in between.
 
-## 14.8 Tabletop affordance
+## 14.8 Implementation notes
+
+Implemented in `tor/rules/eye.py`. The module registers no hooks; the session layer calls
+`note_roll`, `note_shadow_gain` and `note_magic`, passing `in_combat` and the Loremaster's
+grading, because only it knows the scene. Using magic counts spells cast by a Wizard or a
+similar Loremaster character (p. 170). Awareness keeps counting while a Revelation is held
+off; resolving it resets the score, so the extra is harmless.
+
+## 14.9 Tabletop affordance
 
 The rules suggest tracking Awareness with physical tokens — around twenty suffice. Worth
 mirroring in a UI: display Awareness as a filled counter against the current threshold, so
