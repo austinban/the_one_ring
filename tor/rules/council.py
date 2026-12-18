@@ -291,7 +291,6 @@ def begin_council(setup: CouncilSetup, *, ctx: RulesContext) -> Council:
         contest=ResistanceContest(resistance=int(RESISTANCE_FOR_GRADE[grade]), attempts_allowed=0),
         resistance_step=setup.resistance_step,
     )
-    council.attitude = audience_attitude(council, ctx=ctx)
     return council
 
 
@@ -312,7 +311,9 @@ def began_event(council: Council) -> Event:
     )
 
 
-def audience_attitude(council: Council, *, ctx: RulesContext) -> AudienceAttitude:
+def audience_attitude(
+    council: Council, *, ctx: RulesContext, hero_id: HeroId | None = None
+) -> AudienceAttitude:
     """The attitude every Interaction roll is modified by (``09.2.4``).
 
     A Loremaster's input, overridable by effects through ``MODIFY_AUDIENCE_ATTITUDE``. Two
@@ -331,7 +332,9 @@ def audience_attitude(council: Council, *, ctx: RulesContext) -> AudienceAttitud
     """
     step = 0
     replacements: list[AudienceAttitude] = []
-    for hero_id in council.participants:
+    # p. 81, p. 88: "Friendly towards you" — a hero's override reaches their own rolls only
+    # (EC-024). With no hero named, the room's base attitude is returned unchanged.
+    for holder in () if hero_id is None else (hero_id,):
         # The audience twice, as every other subsystem carries a route twice:
         # build_predicate's {"flag": ...} form tests a key's truthiness, while matching a
         # value needs the value.
@@ -340,8 +343,8 @@ def audience_attitude(council: Council, *, ctx: RulesContext) -> AudienceAttitud
             f"audience_{council.audience}": True,
             "attitude": str(council.attitude),
         }
-        hook_ctx = ctx.hook_context(Hook.MODIFY_AUDIENCE_ATTITUDE, hero_id, **named)
-        contributions = ctx.bus(hero_id).collect(Hook.MODIFY_AUDIENCE_ATTITUDE, hook_ctx)
+        hook_ctx = ctx.hook_context(Hook.MODIFY_AUDIENCE_ATTITUDE, holder, **named)
+        contributions = ctx.bus(holder).collect(Hook.MODIFY_AUDIENCE_ATTITUDE, hook_ctx)
         if not contributions:
             continue
         for contribution in contributions:
@@ -349,7 +352,7 @@ def audience_attitude(council: Council, *, ctx: RulesContext) -> AudienceAttitud
                 replacements.append(AudienceAttitude(str(contribution.value)))
             elif isinstance(contribution, NumericContribution):
                 step += contribution.delta
-        ctx.consume(hero_id, contributions, hook_ctx)
+        ctx.consume(holder, contributions, hook_ctx)
 
     if replacements:
         return max(replacements, key=_ATTITUDE_ORDER.index)
@@ -357,18 +360,22 @@ def audience_attitude(council: Council, *, ctx: RulesContext) -> AudienceAttitud
     return _ATTITUDE_ORDER[max(0, min(len(_ATTITUDE_ORDER) - 1, index))]
 
 
+#: p. 106: the council's time limit after the Introduction roll.
+SUCCESS_TIME_LIMIT = 4
+FAILURE_TIME_LIMIT = 3
+
+
 def attempt_budget(council: Council, roll: RollResult, *, ctx: RulesContext) -> int:
     """How many Skill rolls the Interaction gets (``09.2.3``).
 
-    A successful Introduction buys ``Resistance + 1 per Success icon``; a failed one buys
-    ``Resistance`` flat. It is pattern P3's shape with the base surviving the failure, which
-    is why it is written out rather than taken from ``RollResult.magnitude`` — ``magnitude``
-    returns zero on a failure, and here the Company still gets its Resistance in attempts.
+    p. 106: a successful Introduction buys ``4 + 1 per Success icon``; a failed one buys
+    ``3`` flat, whatever the Resistance (EC-021). Written out rather than taken from
+    ``RollResult.magnitude``, which returns zero on a failure.
 
     ``MODIFY_COUNCIL_ATTEMPTS`` then raises it, collected from every participant; see this
     module's note on why the Company-wide budget is the thing a per-hero Virtue raises.
     """
-    budget = council.resistance + (roll.icons if roll.succeeded else 0)
+    budget = (SUCCESS_TIME_LIMIT + roll.icons) if roll.succeeded else FAILURE_TIME_LIMIT
     for hero_id in council.participants:
         hook_ctx = ctx.hook_context(
             Hook.MODIFY_COUNCIL_ATTEMPTS, hero_id, audience=council.audience
@@ -665,7 +672,9 @@ def _council_roll(
     unlike journey's, because the Ill-omen curse it exists for is a plain ``-1d`` on the
     dice pool (``04.3.6``) and needs no reinterpretation.
     """
-    attitude_dice = ATTITUDE_DICE[council.attitude]
+    # p. 106: the audience's attitude modifies the Interaction, not the Introduction (EC-023).
+    attitude = audience_attitude(council, ctx=ctx, hero_id=hero.id)
+    attitude_dice = ATTITUDE_DICE[attitude] if step == "interaction" else 0
     return resolve(
         build_request(
             hero,

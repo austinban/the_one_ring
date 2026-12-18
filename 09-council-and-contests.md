@@ -107,8 +107,8 @@ The Company elects a **spokesperson**, who makes one Skill roll.
 
 | Result | Attempt budget | Consequence |
 |---|---|---|
-| Success | `Resistance + 1 per Success icon` | — |
-| Failure | `Resistance` | Sets `botched_setup = True`: if the council later fails, it fails as a **Disaster** |
+| Success | `4 + 1 per Success icon` (p. 106) | — |
+| Failure | `3` (p. 106) | Sets `botched_setup = True`: if the council later fails, it fails as a **Disaster** |
 
 Skills characteristically used, with their flavour of consequence:
 * **AWE** — a powerful message in few words; can overturn a bad first reaction or set terms
@@ -129,7 +129,9 @@ number of Skill rolls a hero may attempt in a council.
 
 Repeated Skill rolls, each consuming one attempt, until the contest finishes.
 
-**Audience attitude** modifies every roll:
+**Audience attitude** modifies every Interaction roll (not the Introduction, p. 106). An
+effect that makes a folk Friendly "towards you" (pp. 81, 88) changes only its holder's own
+rolls; each hero rolls at their own attitude.
 
 | Attitude | Modifier |
 |---|---|

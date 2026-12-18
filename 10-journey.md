@@ -198,7 +198,7 @@ cost paid by **everyone in the Company**.
 
 | Feat result | Event | Consequence of the Skill roll | Fatigue |
 |---|---|---|---|
-| the eye | Terrible Misfortune | On failure, the target is **Wounded** | 3 |
+| the eye | Terrible Misfortune | On failure, the target is **Wounded**: a first Wound rolls on the Wound Severity table, a second leaves them Dying (p. 101) | 3 |
 | 1 | Despair | On failure, **everyone** in the Company gains 1 Shadow (Dread) | 2 |
 | 2–3 | Ill Choices | On failure, the target gains 1 Shadow (Dread) | 2 |
 | 4–7 | Mishap | On failure, add 1 day to the journey and the target gains 1 extra Fatigue | 2 |

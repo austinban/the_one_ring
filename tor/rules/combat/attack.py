@@ -58,9 +58,9 @@ from tor.rolls import (
 )
 from tor.rules.combat.state import Combatant, CombatState, Stance
 from tor.rules.context import RulesContext
-from tor.rules.injury import wound_hero
+from tor.rules.injury import roll_wound_severity, wound_hero
 from tor.rules.resources import ChangeSource, change_endurance
-from tor.tables import LookupTable, Sentinel
+from tor.tables import LookupTable
 
 __all__ = [
     "BRAWLING_PENALTY_DICE",
@@ -976,10 +976,8 @@ def _wound(
             "a hero's first Wound reads the Wound Severity table, which is content and "
             "must be injected (08.8)"
         )
-    hook_ctx = ctx.hook_context(Hook.MODIFY_WOUND_SEVERITY_ROLL, target.actor)
     favoured: list[str] = []
     ill_favoured: list[str] = []
-    contributions = list(ctx.bus(target.ref).collect(Hook.MODIFY_WOUND_SEVERITY_ROLL, hook_ctx))
     if attacker is not None and not attacker.is_hero:
         # Deadly Wound sits on the creature, not the hero: "wounded targets make an
         # Ill-favoured Feat die roll" (EC-018). Only an adversary's effects are read, so a
@@ -987,31 +985,26 @@ def _wound(
         attacker_ctx = ctx.hook_context(
             Hook.MODIFY_WOUND_SEVERITY_ROLL, attacker.actor, target=target.actor
         )
-        contributions += ctx.bus(attacker.ref).collect(
+        for contribution in ctx.bus(attacker.ref).collect(
             Hook.MODIFY_WOUND_SEVERITY_ROLL, attacker_ctx
-        )
-    for contribution in contributions:
-        if isinstance(contribution, FlagContribution):
-            (favoured if contribution.flag == "favoured" else ill_favoured).append(
-                str(contribution.source)
-            )
-    roll = resolve(
-        RollRequest(
-            favoured_sources=tuple(favoured),
-            ill_favoured_sources=tuple(ill_favoured),
-            purpose=RollPurpose.WOUND_SEVERITY,
-        ),
+        ):
+            if isinstance(contribution, FlagContribution):
+                (favoured if contribution.flag == "favoured" else ill_favoured).append(
+                    str(contribution.source)
+                )
+    rolled = roll_wound_severity(
+        target.hero,
         rng,
+        table,
+        ctx=ctx,
+        favoured=tuple(favoured),
+        ill_favoured=tuple(ill_favoured),
     )
-    row = table.lookup(roll.table_feat)
-    severity = WoundSeverity(str(row["severity"]))
-    days = row.get("days")
-    injury_days = roll.table_feat if days is Sentinel.ROLL else int(days or 0)
     return WoundOutcome(
-        severity=severity,
-        injury_days=int(injury_days) if severity is WoundSeverity.SEVERE else 0,
-        dying=severity is WoundSeverity.GRIEVOUS,
-        roll=roll,
+        severity=WoundSeverity(rolled.severity),
+        injury_days=rolled.injury_days,
+        dying=rolled.dying,
+        roll=rolled.roll,
     )
 
 

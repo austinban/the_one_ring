@@ -44,6 +44,7 @@ from enum import StrEnum
 from typing import Any
 
 from tor.dice import FeatFace, Randomness
+from tor.effects.hooks import FlagContribution, Hook
 from tor.errors import ContentError, RuleViolation
 from tor.events import Event, EventKind
 from tor.model.hero import Hero
@@ -416,6 +417,8 @@ def wound_hero(
     Severe injury while the first is still mending does not shorten it.
     """
     second = hero.conditions.wounded
+    # p. 101: a Wound on a hero already Wounded is Dying, whatever inflicted it (EC-025).
+    dying = dying or second
     hero.conditions.wounded = True
     hero.injury_days = max(hero.injury_days, injury_days)
     hero.dying = hero.dying or dying
@@ -439,3 +442,55 @@ def wound_hero(
         )
     )
     return events
+
+
+@dataclass(frozen=True, slots=True)
+class SeverityRoll:
+    """One roll on the Wound Severity table (p. 101): ``moderate``, ``severe`` or
+    ``grievous``, with the days a Severe injury takes and whether it leaves the hero
+    Dying."""
+
+    severity: str
+    injury_days: int
+    dying: bool
+    roll: RollResult
+
+
+def roll_wound_severity(
+    hero: Hero,
+    rng: Randomness,
+    table: LookupTable[Any],
+    *,
+    ctx: RulesContext,
+    favoured: tuple[str, ...] = (),
+    ill_favoured: tuple[str, ...] = (),
+) -> SeverityRoll:
+    """Roll a first Wound's severity (``08.8``, p. 101) — combat and journeys alike.
+
+    ``favoured`` and ``ill_favoured`` carry sources the caller has already collected, such
+    as an attacking creature's Deadly Wound. The hero's own ``MODIFY_WOUND_SEVERITY_ROLL``
+    effects are collected here.
+    """
+    fav, ill = list(favoured), list(ill_favoured)
+    hook_ctx = ctx.hook_context(Hook.MODIFY_WOUND_SEVERITY_ROLL, hero)
+    for contribution in ctx.bus(hero.id).collect(Hook.MODIFY_WOUND_SEVERITY_ROLL, hook_ctx):
+        if isinstance(contribution, FlagContribution):
+            (fav if contribution.flag == "favoured" else ill).append(str(contribution.source))
+    roll = resolve(
+        RollRequest(
+            favoured_sources=tuple(fav),
+            ill_favoured_sources=tuple(ill),
+            purpose=RollPurpose.WOUND_SEVERITY,
+        ),
+        rng,
+    )
+    row = table.lookup(roll.table_feat)
+    severity = str(row["severity"])
+    days = row.get("days")
+    injury_days = roll.table_feat if days is Sentinel.ROLL else int(days or 0)
+    return SeverityRoll(
+        severity=severity,
+        injury_days=int(injury_days) if severity == "severe" else 0,
+        dying=severity == "grievous",
+        roll=roll,
+    )

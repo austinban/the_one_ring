@@ -609,7 +609,29 @@ class TestApplyingTheEvent:
         apply_event(journey, outcome, p.heroes, ctx=p.ctx)
         wounded = p["scout"]
         assert wounded.conditions.wounded
-        assert not wounded.dying, "10.4.3 inflicts a Wound, not the Dying condition"
+        # p. 101 (EC-025): a Wound on a hero already Wounded leaves them Dying, at zero.
+        assert wounded.dying
+        assert wounded.endurance == 0
+
+    def test_a_first_wound_on_the_road_rolls_its_severity(self, party) -> None:
+        # p. 101 (EC-026): every first Wound reads the Wound Severity table.
+        p = party()
+        journey = trek(p)
+        outcome = _resolved(
+            p, journey, "terrible_misfortune", 3, feat=1, on_failure=[{"op": "wound"}]
+        )
+        rng = ScriptedRandomness(feats=[7])
+        apply_event(
+            journey,
+            outcome,
+            p.heroes,
+            ctx=p.ctx,
+            rng=rng,
+            severity_table=p.pack.table("wound_severity"),
+        )
+        assert rng.exhausted
+        assert p["scout"].conditions.wounded
+        assert p["scout"].injury_days == 7
 
     def test_the_supporter_shares_the_consequence_only_when_the_lm_says_so(self, party) -> None:
         # 10.4.4: "and to the supporting hero as well, where relevant" — a ruling, not a rule.

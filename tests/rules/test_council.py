@@ -40,6 +40,7 @@ from tor.rules.council import (
     apply_attempt,
     apply_introduction,
     attempt_budget,
+    audience_attitude,
     began_event,
     begin_council,
     end_council,
@@ -227,6 +228,18 @@ class TestOpeningACouncil:
         assert event.payload["participants"] == ["speaker", "friend"]
 
 
+def attitude(g, council, hero: str) -> AudienceAttitude:
+    return audience_attitude(council, ctx=g.ctx, hero_id=HeroId(hero))
+
+
+def interaction_roll(g, council, hero: str = "speaker"):
+    """One Interaction roll with dice to spare, for reading the request it made."""
+    rng = ScriptedRandomness(feats=[10], successes=[4] * 8)
+    return resolve_attempt(
+        council, g[hero], CouncilAttempt(hero=HeroId(hero), ability=PERSUADE), rng, ctx=g.ctx
+    ).roll
+
+
 class TestAudienceAttitude:
     def test_open_is_the_default_and_costs_nothing(self, gathering) -> None:
         g = gathering()
@@ -238,28 +251,38 @@ class TestAudienceAttitude:
         assert ATTITUDE_DICE[AudienceAttitude.RELUCTANT] == -1
         assert ATTITUDE_DICE[AudienceAttitude.FRIENDLY] == 1
 
-    def test_a_reluctant_audience_costs_every_roll_a_die(self, gathering) -> None:
+    def test_a_reluctant_audience_costs_each_interaction_roll_a_die(self, gathering) -> None:
         g = gathering()
         council = g.council(attitude=AudienceAttitude.RELUCTANT)
-        outcome = g.introduce(council, script=([10], [4]))
-        assert outcome.roll.request.penalty_dice == 1
+        g.introduce(council)
+        assert interaction_roll(g, council).request.penalty_dice == 1
 
-    def test_a_friendly_audience_grants_every_roll_a_die(self, gathering) -> None:
+    def test_a_friendly_audience_grants_each_interaction_roll_a_die(self, gathering) -> None:
         g = gathering()
         council = g.council(attitude=AudienceAttitude.FRIENDLY)
-        outcome = g.introduce(council, script=([10], [4, 4, 4]))
-        assert outcome.roll.request.bonus_dice == 1
+        g.introduce(council)
+        assert interaction_roll(g, council).request.bonus_dice == 1
 
-    def test_a_cultural_virtue_makes_a_named_folk_friendly(self, gathering) -> None:
-        # 04.3.6's Dwarf-friend shape: a replacement naming the attitude outright.
+    def test_the_attitude_does_not_touch_the_introduction(self, gathering) -> None:
+        # p. 106 (EC-023): attitude belongs to the Interaction stage.
+        g = gathering()
+        council = g.council(attitude=AudienceAttitude.RELUCTANT)
+        outcome = g.introduce(council)
+        assert outcome.roll.request.penalty_dice == 0
+
+    def test_a_cultural_virtue_makes_a_named_folk_friendly_to_its_holder(self, gathering) -> None:
+        # pp. 81, 88 (EC-024): "Friendly towards you" — the holder only.
         g = gathering()
         g.register("friend", "example_cv_old_friends", EffectSource.culture("example_folk"))
-        assert g.council().attitude is AudienceAttitude.FRIENDLY
+        council = g.council()
+        assert attitude(g, council, "friend") is AudienceAttitude.FRIENDLY
+        assert attitude(g, council, "speaker") is AudienceAttitude.OPEN
 
     def test_it_leaves_a_different_folk_alone(self, gathering) -> None:
         g = gathering()
         g.register("friend", "example_cv_old_friends", EffectSource.culture("example_folk"))
-        assert g.council(audience="second_folk").attitude is AudienceAttitude.OPEN
+        council = g.council(audience="second_folk")
+        assert attitude(g, council, "friend") is AudienceAttitude.OPEN
 
     def test_a_numeric_contribution_steps_the_ladder_instead(self, gathering) -> None:
         g = gathering()
@@ -270,7 +293,7 @@ class TestAudienceAttitude:
             {"hook": "MODIFY_AUDIENCE_ATTITUDE", "delta": 1},
         )
         reluctant = g.council(attitude=AudienceAttitude.RELUCTANT)
-        assert reluctant.attitude is AudienceAttitude.OPEN
+        assert attitude(g, reluctant, "speaker") is AudienceAttitude.OPEN
 
     def test_stepping_clamps_at_friendly(self, gathering) -> None:
         g = gathering()
@@ -280,7 +303,7 @@ class TestAudienceAttitude:
             "numeric_modifier",
             {"hook": "MODIFY_AUDIENCE_ATTITUDE", "delta": 5},
         )
-        assert g.council().attitude is AudienceAttitude.FRIENDLY
+        assert attitude(g, g.council(), "speaker") is AudienceAttitude.FRIENDLY
 
     def test_stepping_clamps_at_reluctant(self, gathering) -> None:
         g = gathering()
@@ -290,22 +313,20 @@ class TestAudienceAttitude:
             "numeric_modifier",
             {"hook": "MODIFY_AUDIENCE_ATTITUDE", "delta": -5},
         )
-        assert g.council().attitude is AudienceAttitude.RELUCTANT
+        assert attitude(g, g.council(), "speaker") is AudienceAttitude.RELUCTANT
 
-    def test_a_guarantee_beats_a_nudge(self, gathering) -> None:
-        # The Virtue belongs to a hero; the attitude belongs to the room. An effect
-        # promising "always Friendly" means always, whichever hero is listed first.
+    def test_a_guarantee_beats_a_nudge_on_the_same_hero(self, gathering) -> None:
         g = gathering()
         g.register_built(
-            "speaker",
+            "friend",
             "cold_shoulder",
             "numeric_modifier",
             {"hook": "MODIFY_AUDIENCE_ATTITUDE", "delta": -1},
         )
         g.register("friend", "example_cv_old_friends", EffectSource.culture("example_folk"))
-        assert g.council().attitude is AudienceAttitude.FRIENDLY
+        assert attitude(g, g.council(), "friend") is AudienceAttitude.FRIENDLY
 
-    def test_the_warmest_of_two_guarantees_wins(self, gathering) -> None:
+    def test_each_hero_rolls_at_their_own_attitude(self, gathering) -> None:
         g = gathering()
         g.register_built(
             "speaker",
@@ -319,19 +340,9 @@ class TestAudienceAttitude:
             "replace_value",
             {"hook": "MODIFY_AUDIENCE_ATTITUDE", "value": "friendly"},
         )
-        assert g.council().attitude is AudienceAttitude.FRIENDLY
-
-    def test_deltas_from_several_heroes_sum(self, gathering) -> None:
-        g = gathering()
-        for name in ("speaker", "friend"):
-            g.register_built(
-                name,
-                f"{name}_warmth",
-                "numeric_modifier",
-                {"hook": "MODIFY_AUDIENCE_ATTITUDE", "delta": 1},
-            )
-        reluctant = g.council(attitude=AudienceAttitude.RELUCTANT)
-        assert reluctant.attitude is AudienceAttitude.FRIENDLY, "two rungs from two heroes"
+        council = g.council()
+        assert attitude(g, council, "speaker") is AudienceAttitude.RELUCTANT
+        assert attitude(g, council, "friend") is AudienceAttitude.FRIENDLY
 
     def test_a_contribution_of_another_shape_changes_nothing(self, gathering) -> None:
         g = gathering()
@@ -341,45 +352,46 @@ class TestAudienceAttitude:
             "offer_action",
             {"hook": "MODIFY_AUDIENCE_ATTITUDE", "action": "send_a_gift"},
         )
-        assert g.council().attitude is AudienceAttitude.OPEN
+        assert attitude(g, g.council(), "speaker") is AudienceAttitude.OPEN
 
 
 class TestTheIntroduction:
-    def test_a_success_buys_resistance_plus_one_per_icon(self, gathering) -> None:
+    def test_a_success_buys_four_plus_one_per_icon(self, gathering) -> None:
+        # p. 106 (EC-021): the time limit does not depend on the Resistance.
         g = gathering()
         council = g.council()
         outcome = g.introduce(council, script=SUCCESS_TWO_ICONS)
         assert outcome.succeeded and outcome.roll.icons == 2
-        assert outcome.attempts == 6 + 2
-        assert council.contest.attempts_allowed == 8
+        assert outcome.attempts == 4 + 2
+        assert council.contest.attempts_allowed == 6
         assert not outcome.botched and not council.contest.botched_setup
 
-    def test_a_bare_success_buys_the_resistance_flat(self, gathering) -> None:
+    def test_a_bare_success_buys_four(self, gathering) -> None:
         g = gathering()
         council = g.council()
-        assert g.introduce(council, script=SUCCESS_NO_ICON).attempts == 6
+        assert g.introduce(council, script=SUCCESS_NO_ICON).attempts == 4
 
-    def test_a_failure_buys_the_resistance_and_poisons_the_ending(self, gathering) -> None:
-        # 09.2.3: a failed Introduction still gives the budget, but sets botched_setup.
+    def test_a_failure_buys_three_and_poisons_the_ending(self, gathering) -> None:
+        # p. 106: a failed Introduction still gives a time limit of 3, but sets botched_setup.
         g = gathering()
         council = g.council()
         outcome = g.introduce(council, script=PLAIN_FAILURE)
         assert not outcome.succeeded
-        assert outcome.attempts == 6, "the base survives the failure; magnitude would not"
+        assert outcome.attempts == 3, "a failure still buys 3; magnitude would give 0"
         assert outcome.botched and council.contest.botched_setup
 
     def test_a_patron_raises_the_budget(self, gathering) -> None:
         g = gathering()
         g.register("speaker", "second_patron_benefit", EffectSource.acquired("patron"))
         council = g.council()
-        assert g.introduce(council, script=SUCCESS_NO_ICON).attempts == 7
+        assert g.introduce(council, script=SUCCESS_NO_ICON).attempts == 5
 
     def test_two_holders_each_buy_an_attempt(self, gathering) -> None:
         # The budget is the Company's, so a per-hero Virtue shows up as one attempt each.
         g = gathering()
         for name in ("speaker", "friend"):
             g.register(name, "second_patron_benefit", EffectSource.acquired("patron"))
-        assert g.introduce(g.council(), script=SUCCESS_NO_ICON).attempts == 8
+        assert g.introduce(g.council(), script=SUCCESS_NO_ICON).attempts == 6
 
     def test_the_budget_never_goes_negative(self, gathering) -> None:
         g = gathering()
@@ -460,7 +472,7 @@ class TestTheIntroduction:
         (event,) = apply_introduction(council, outcome)
         assert event.kind is EventKind.COUNCIL_INTRODUCTION
         assert event.actor == "speaker"
-        assert event.payload["attempts"] == 7
+        assert event.payload["attempts"] == 5
         assert event.payload["icons"] == 1
         assert not event.payload["botched"]
         assert event.rolls == (outcome.roll,)
@@ -644,7 +656,7 @@ class TestTheInteraction:
         assert event.payload["successes"] == 3
         assert event.payload["total"] == 3
         assert event.payload["resistance"] == 6
-        assert event.payload["attempts_remaining"] == 5
+        assert event.payload["attempts_remaining"] == 3
         assert not event.payload["finished"]
 
 
@@ -677,7 +689,7 @@ class TestEndingTheCouncil:
         g = gathering()
         council = g.council(grade=RequestGrade.BOLD)
         g.introduce(council)
-        for _ in range(5):
+        for _ in range(3):
             g.attempt(council, script=PLAIN_FAILURE)
         g.attempt(council, script=SUCCESS_NO_ICON)
         assert council.contest.exhausted
@@ -760,16 +772,13 @@ class TestACouncilAtResistanceSix:
         assert rng.exhausted
         log += apply_introduction(council, intro)
         assert intro.botched
-        assert council.contest.attempts_allowed == 6, "a failure still buys the Resistance"
+        assert council.contest.attempts_allowed == 3, "p. 106: a failure buys 3"
 
-        # Six attempts, scoring four — short of six, so without the botch this is PARTIAL.
+        # Three attempts, scoring four — short of six, so without the botch this is PARTIAL.
         scripts = [
             SUCCESS_NO_ICON,
-            PLAIN_FAILURE,
             SUCCESS_ONE_ICON,
-            PLAIN_FAILURE,
             SUCCESS_NO_ICON,
-            PLAIN_FAILURE,
         ]
         for script in scripts:
             feats, successes = script
@@ -795,5 +804,5 @@ class TestACouncilAtResistanceSix:
         kinds = [e.kind for e in log]
         assert kinds[0] is EventKind.COUNCIL_BEGAN
         assert kinds[1] is EventKind.COUNCIL_INTRODUCTION
-        assert kinds.count(EventKind.COUNCIL_ATTEMPT) == 6
+        assert kinds.count(EventKind.COUNCIL_ATTEMPT) == 3
         assert kinds[-1] is EventKind.COUNCIL_ENDED

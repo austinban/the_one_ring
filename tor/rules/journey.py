@@ -88,7 +88,7 @@ from tor.rolls import (
     resolve,
 )
 from tor.rules.context import RulesContext
-from tor.rules.injury import wound_hero
+from tor.rules.injury import roll_wound_severity, wound_hero
 from tor.rules.resources import (
     ChangeSource,
     change_endurance,
@@ -1049,8 +1049,13 @@ def apply_event(
     heroes: Mapping[HeroId, Hero],
     *,
     ctx: RulesContext,
+    rng: Randomness | None = None,
+    severity_table: LookupTable[Any] | None = None,
 ) -> list[Event]:
     """Apply one resolved event to the Company (``10.4.3``).
+
+    ``rng`` and ``severity_table`` let a Wound roll its severity as p. 101 requires
+    (EC-026). Without them a first Wound checks the box with no injury days.
 
     Order is fixed and matters. The event's Fatigue is paid by **everyone in the Company**
     first, then the ops fire — *Mishap* gives the target "1 extra Fatigue", which only reads
@@ -1070,7 +1075,9 @@ def apply_event(
             events += change_fatigue(hero, outcome.fatigue, ChangeSource.JOURNEY, ctx=ctx)
 
     for op in outcome.ops:
-        events += _apply_op(op, journey, outcome, heroes, ctx=ctx)
+        events += _apply_op(
+            op, journey, outcome, heroes, ctx=ctx, rng=rng, severity_table=severity_table
+        )
 
     standing = outcome.declaration.hex
     journey.events_resolved.append(
@@ -1148,6 +1155,8 @@ def _apply_op(
     heroes: Mapping[HeroId, Hero],
     *,
     ctx: RulesContext,
+    rng: Randomness | None = None,
+    severity_table: LookupTable[Any] | None = None,
 ) -> list[Event]:
     """Apply one op (``05.6``).
 
@@ -1177,9 +1186,9 @@ def _apply_op(
             gained = gain_shadow(hero, op.points, _shadow_source(op, outcome), ctx=ctx)
             events += gained.events
         elif op.kind is OpKind.WOUND:
-            events += _wound(hero, outcome, ctx=ctx)
+            events += _wound(hero, outcome, ctx=ctx, rng=rng, table=severity_table)
         else:  # OpKind.CONDITION
-            events += _set_condition(hero, op, outcome, ctx=ctx)
+            events += _set_condition(hero, op, outcome, ctx=ctx, rng=rng, table=severity_table)
     return events
 
 
@@ -1201,24 +1210,46 @@ def _shadow_source(op: Op, outcome: JourneyEventOutcome) -> ShadowSource:
         ) from exc
 
 
-def _wound(hero: Hero, outcome: JourneyEventOutcome, *, ctx: RulesContext) -> list[Event]:
+def _wound(
+    hero: Hero,
+    outcome: JourneyEventOutcome,
+    *,
+    ctx: RulesContext,
+    rng: Randomness | None = None,
+    table: LookupTable[Any] | None = None,
+) -> list[Event]:
     """``10.4.3``: on a failed *Terrible Misfortune*, the target is Wounded.
 
-    No severity roll: ``10.4.3`` says only that the hero is Wounded, where ``08.8``'s first
-    Wound reads the Wound Severity table. A journey event is not an attack, so it checks the
-    box and leaves the days at zero — and :func:`~tor.rules.injury.wound_hero` still applies
-    ``08.8``'s escalation if the box was already checked.
+    p. 101: a first Wound rolls on the Wound Severity table, whatever caused it (EC-026);
+    a second makes the hero Dying, which :func:`~tor.rules.injury.wound_hero` applies.
     """
+    payload: dict[str, Any] = {
+        "event": outcome.event.event,
+        "hex": outcome.declaration.hex.index,
+    }
+    if hero.conditions.wounded or rng is None or table is None:
+        return wound_hero(hero, ctx=ctx, source=ChangeSource.JOURNEY, payload=payload)
+    severity = roll_wound_severity(hero, rng, table, ctx=ctx)
+    payload["severity"] = severity.severity
     return wound_hero(
         hero,
         ctx=ctx,
         source=ChangeSource.JOURNEY,
-        payload={"event": outcome.event.event, "hex": outcome.declaration.hex.index},
+        injury_days=severity.injury_days,
+        dying=severity.dying,
+        payload=payload,
+        rolls=(severity.roll,),
     )
 
 
 def _set_condition(
-    hero: Hero, op: Op, outcome: JourneyEventOutcome, *, ctx: RulesContext
+    hero: Hero,
+    op: Op,
+    outcome: JourneyEventOutcome,
+    *,
+    ctx: RulesContext,
+    rng: Randomness | None = None,
+    table: LookupTable[Any] | None = None,
 ) -> list[Event]:
     """A ``condition`` op (``05.6``).
 
@@ -1228,7 +1259,7 @@ def _set_condition(
     next recomputation, so it is refused instead.
     """
     if op.condition == Condition.WOUNDED and op.value:
-        return _wound(hero, outcome, ctx=ctx)
+        return _wound(hero, outcome, ctx=ctx, rng=rng, table=table)
     raise ContentError(
         f"journey event {outcome.event.event!r} sets condition {op.condition!r}; only "
         f"{Condition.WOUNDED.value!r} may be set directly, because 03.8 derives Weary and "
