@@ -690,10 +690,12 @@ class TestGear:
         assert draft.gear is not None
         assert len(draft.gear.weapons) == 2
 
-    def test_a_two_handed_only_weapon_must_be_wielded_two_handed(self, pack) -> None:
+    def test_a_two_handed_only_weapon_takes_the_two_handed_grip(self, pack) -> None:
+        # EC-019: there is no choice to make, so the engine makes it rather than refusing.
         draft = walk_to(CreationStage.GEAR, pack)
-        with pytest.raises(RuleViolation, match="two-handed only"):
-            choose_gear(draft, GearChoice(weapons=(WeaponSelection(BOW),)), pack)
+        draft, _ = choose_gear(draft, GearChoice(weapons=(WeaponSelection(BOW),)), pack)
+        assert draft.gear is not None
+        assert draft.gear.weapons[0].two_handed
 
     def test_a_one_handed_weapon_cannot_be_wielded_two_handed(self, pack) -> None:
         draft = walk_to(CreationStage.GEAR, pack)

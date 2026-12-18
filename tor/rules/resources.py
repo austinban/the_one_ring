@@ -192,6 +192,19 @@ def _base_loads(gear: Gear, index: GearIndex) -> Iterator[tuple[CarriedItem, int
         yield gear.shield, index.shield_type(gear.shield.type_id).load
 
 
+def _slot_of(gear: Gear, item: CarriedItem) -> str:
+    """Which slot an item fills — ``armour``, ``helm``, ``shield`` or ``weapon``.
+
+    Effects that weigh one kind of gear and not another (Redoubtable halves armour and
+    helm but not a shield) read it from the hook context rather than inspecting types.
+    """
+    if isinstance(item, WeaponInstance):
+        return "weapon"
+    if isinstance(item, ShieldInstance):
+        return "shield"
+    return "helm" if item is gear.helm else "armour"
+
+
 def treasure_load(hero: Hero) -> int:
     """Load from Treasure: one point per point **carried** (``07.4``).
 
@@ -220,7 +233,12 @@ def recompute_load(hero: Hero, *, ctx: RulesContext) -> int:
     war_gear = 0
     for item, base in _base_loads(hero.gear, ctx.gear):
         hook_ctx = ctx.hook_context(
-            Hook.MODIFY_ITEM_LOAD, hero, item=item, item_ref=item.ref, base_load=base
+            Hook.MODIFY_ITEM_LOAD,
+            hero,
+            item=item,
+            item_ref=item.ref,
+            base_load=base,
+            slot=_slot_of(hero.gear, item),
         )
         war_gear += max(0, bus.apply_numeric(Hook.MODIFY_ITEM_LOAD, hook_ctx, base).value)
     return war_gear + treasure_load(hero) + hero.fatigue
@@ -446,7 +464,8 @@ def _spend_hope(hero: Hero, amount: int, source: ChangeSource) -> list[Event]:
 
 def _gain_hope(hero: Hero, amount: int, source: ChangeSource, *, ctx: RulesContext) -> list[Event]:
     bus = ctx.bus(hero.id)
-    routed: dict[str, Any] = {"route": str(source), f"route_{source}": True}
+    # ``amount`` is the uncapped gain, for an effect that limits it (``cap_at_stat``).
+    routed: dict[str, Any] = {"route": str(source), f"route_{source}": True, "amount": amount}
     hook_ctx = ctx.hook_context(Hook.MODIFY_HOPE_RECOVERY, hero, **routed)
     contributions = bus.collect(Hook.MODIFY_HOPE_RECOVERY, hook_ctx)
     gain = max(0, bus.apply_numeric(Hook.MODIFY_HOPE_RECOVERY, hook_ctx, amount).value)

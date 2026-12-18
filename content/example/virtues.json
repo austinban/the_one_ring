@@ -3,7 +3,7 @@
   {
    "id": "hardiness",
    "name": "Hardiness",
-   "repeatable": true,
+   "repeatable": false,
    "factory": "numeric_modifier",
    "params": {
     "hook": "MODIFY_MAX_ENDURANCE",
@@ -13,7 +13,7 @@
   {
    "id": "confidence",
    "name": "Confidence",
-   "repeatable": true,
+   "repeatable": false,
    "factory": "numeric_modifier",
    "params": {
     "hook": "MODIFY_MAX_HOPE",
@@ -23,7 +23,7 @@
   {
    "id": "nimbleness",
    "name": "Nimbleness",
-   "repeatable": true,
+   "repeatable": false,
    "factory": "numeric_modifier",
    "params": {
     "hook": "MODIFY_PARRY",
@@ -33,7 +33,7 @@
   {
    "id": "prowess",
    "name": "Prowess",
-   "repeatable": true,
+   "repeatable": false,
    "factory": "numeric_modifier",
    "requires_choice": {
     "attribute": 1
@@ -46,7 +46,7 @@
   {
    "id": "mastery",
    "name": "Mastery",
-   "repeatable": true,
+   "repeatable": false,
    "factory": "make_favoured",
    "requires_choice": {
     "skills": 2
@@ -58,7 +58,7 @@
   {
    "id": "dour_handed",
    "name": "Dour-handed",
-   "repeatable": true,
+   "repeatable": false,
    "factory": "numeric_modifier",
    "params": {
     "hook": "MODIFY_SPECIAL_DAMAGE",

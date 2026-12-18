@@ -158,6 +158,8 @@ Rules:
   of Living to meet or exceed it.
 * A culture's `allowed_weapons` / `forbidden_items` restrictions apply.
 * Weapons usable in either grip default to one-handed; grip is changeable in play.
+  A weapon that is two-handed only (a bow, a great axe) takes the two-handed grip without
+  being asked (EC-019).
 
 Then:
 * **Useful Items** — count from the Standard of Living table. Each names a description and

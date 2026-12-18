@@ -112,6 +112,10 @@ class Effect:
     predicate: Predicate | None = None
     #: Lower runs first within a kind. Ordinary effects leave it at 0.
     priority: int = 0
+    #: The hooks ``usage`` limits. ``None`` means every hook. A composite effect whose
+    #: once-per-phase part sits beside a permanent +1 max Hope sets this, so spending the
+    #: uses doesn't also take the Hope away (EC-017).
+    budgeted_hooks: frozenset[Hook] | None = None
 
     def applies(self, ctx: HookContext) -> bool:
         return self.predicate is None or self.predicate(ctx)
@@ -247,7 +251,10 @@ class EffectBus:
             if hook in r.effect.listeners
             and _in_item_scope(r.source, ctx)
             and r.effect.applies(ctx)
-            and self._has_budget(r.effect, ctx)
+            and (
+                (r.effect.budgeted_hooks is not None and hook not in r.effect.budgeted_hooks)
+                or self._has_budget(r.effect, ctx)
+            )
         ]
         return sorted(candidates, key=lambda e: (e.priority, _KIND_RANK[e.kind], str(e.id)))
 

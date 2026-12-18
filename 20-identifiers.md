@@ -114,7 +114,7 @@ The four standard tasks are engine-known because stances reference them:
 |---|---|---|
 | `intimidate_foe` | `forward` | `awe` |
 | `rally_comrades` | `open` | `enhearten` |
-| `protect_companion` | `defensive` | `battle` |
+| `protect_companion` | `defensive` | `athletics` |
 | `prepare_shot` | `rearward` | `scan` |
 
 Adversary-granted bespoke tasks are content and use content-chosen ids.

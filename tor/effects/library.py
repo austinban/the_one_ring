@@ -13,6 +13,7 @@ than the fifteenth bespoke class.*
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from tor.effects.bus import (
@@ -433,6 +434,112 @@ def _hook(params: Mapping[str, Any], effect_id: EffectId, default: Hook | None =
         return Hook(raw)
     except ValueError as exc:
         raise ContentError(f"unknown hook {raw!r}", entity_id=str(effect_id)) from exc
+
+
+@register_factory("composite")
+def composite(effect_id: EffectId, kind: EffectKind, params: Mapping[str, Any]) -> Effect:
+    """``{"parts": [{"factory": ..., "params": {...}}, ...]}`` — one book effect, several parts.
+
+    Many Cultural Virtues and blessings do two unrelated things — Favour a roll *and* raise
+    maximum Hope, or Favour WISDOM *and* add a die against Greed — and one factory per
+    effect would drop one of them (EC-017). Each part is built by its own factory and keeps
+    its own predicate; the parts share the effect's id, kind, usage budget and the choices
+    captured at acquisition (every key of ``params`` except ``parts`` is passed down).
+
+    Parts on the same hook all contribute: the listener returns each applicable part's
+    contribution, and the hook folds them like contributions from separate effects.
+    """
+    raw_parts = params.get("parts")
+    if not raw_parts:
+        raise ContentError("composite needs at least one part", entity_id=str(effect_id))
+    shared = {k: v for k, v in params.items() if k not in ("parts", "predicate", "usage")}
+    parts = [
+        build_effect(
+            effect_id, kind, str(part["factory"]), {**shared, **dict(part.get("params", {}))}
+        )
+        for part in raw_parts
+    ]
+    by_hook: dict[Hook, list[tuple[Effect, Listener]]] = {}
+    for part in parts:
+        for hook, listener in part.listeners.items():
+            by_hook.setdefault(hook, []).append((part, listener))
+
+    def combine(members: list[tuple[Effect, Listener]]) -> Listener:
+        def listen(ctx: HookContext) -> list[Contribution]:
+            out: list[Contribution] = []
+            for part, listener in members:
+                if not part.applies(ctx):
+                    continue
+                produced = listener(ctx)
+                if produced is None:
+                    continue
+                if isinstance(produced, (list, tuple)):
+                    out.extend(produced)
+                else:
+                    out.append(produced)  # type: ignore[arg-type]
+            return out
+
+        return listen
+
+    listeners = {hook: combine(members) for hook, members in by_hook.items()}
+    # A usage budget written on one part limits only that part's hooks (see
+    # ``Effect.budgeted_hooks``); one written on the whole effect limits all of them.
+    budgeted = [
+        (dict(raw).get("params", {}).get("usage"), part)
+        for raw, part in zip(raw_parts, parts, strict=True)
+        if dict(raw).get("params", {}).get("usage")
+    ]
+    if budgeted and not params.get("usage"):
+        effect = _effect(effect_id, kind, listeners, {**params, "usage": budgeted[0][0]})
+        hooks = frozenset(h for _, part in budgeted for h in part.listeners)
+        return replace(effect, budgeted_hooks=hooks)
+    return _effect(effect_id, kind, listeners, params)
+
+
+@register_factory("cap_at_stat")
+def cap_at_stat(effect_id: EffectId, kind: EffectKind, params: Mapping[str, Any]) -> Effect:
+    """``{"hook": ..., "stat": "heart", "divide_by": 2, "base_key": "amount"}`` — a ceiling.
+
+    "Hope recovered in the Fellowship Phase is limited to half your HEART, rounding up"
+    (Allegiance of the Dúnedain, EC-017). The hook passes the uncapped value as
+    ``base_key``; the listener contributes whatever brings it down to the cap, and nothing
+    when it is already under.
+    """
+    hook = _hook(params, effect_id)
+    stat = str(params.get("stat", ""))
+    divide_by = max(1, int(params.get("divide_by", 1)))
+    base_key = str(params.get("base_key", "amount"))
+
+    def listen(ctx: HookContext) -> Contribution | None:
+        base = ctx.extra.get(base_key)
+        if base is None:
+            return None
+        cap = -(-_stat_value(ctx.actor, stat) // divide_by)
+        if int(base) <= cap:
+            return None
+        return NumericContribution(source=effect_id, delta=cap - int(base))
+
+    return _effect(effect_id, kind, {hook: listen}, params)
+
+
+@register_factory("halve_item_load")
+def halve_item_load(effect_id: EffectId, kind: EffectKind, params: Mapping[str, Any]) -> Effect:
+    """``{"slots": ["armour", "helm"]}`` — halve an item's Load, rounding up.
+
+    The Dwarves' Redoubtable blessing: armour and helm weigh half, a shield does not. It
+    listens on ``MODIFY_ITEM_LOAD`` and contributes the negative of the half it removes, so
+    it folds with Cunning Make and friends like any other numeric contribution; the halving
+    is taken from the item's base Load.
+    """
+    slots = frozenset(str(s) for s in params.get("slots", ("armour", "helm")))
+
+    def listen(ctx: HookContext) -> Contribution | None:
+        if str(ctx.extra.get("slot", "")) not in slots:
+            return None
+        base = int(ctx.extra.get("base_load", 0))
+        return NumericContribution(source=effect_id, delta=-(base // 2))
+
+    return _effect(effect_id, kind, {Hook.MODIFY_ITEM_LOAD: listen}, params)
 
 
 @register_factory("set_flag")

@@ -164,8 +164,8 @@ shapes:
 | On Special Damage, add **+1 to STRENGTH on a Heavy Blow** and **+1 to the Feat die numeric result on a Pierce** |
 
 **Cultural Virtues** are exclusive to members of a culture, require **WISDOM 2 or higher**,
-and are taken **in place of** a standard Virtue. Each culture has six. They are not
-repeatable. Validate `hero.culture == virtue.culture and hero.wisdom >= virtue.min_wisdom`.
+and are taken **in place of** a standard Virtue. Each culture has six. No Virtue, standard
+or Cultural, can be taken twice (core rules p. 80). Validate `hero.culture == virtue.culture and hero.wisdom >= virtue.min_wisdom`.
 
 ## 15.5 Updates — spiritual recovery
 

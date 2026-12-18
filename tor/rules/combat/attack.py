@@ -565,6 +565,8 @@ class AttackOutcome:
     #: ``12.6``: a ``DAMAGE_INTERCEPT`` replaced the ordinary loss.
     intercepted_by: EffectId | None = None
     restore_full_endurance: bool = False
+    #: Hideous Toughness: "set back at half its maximum rating" (EC-018), rounding up.
+    restore_half_endurance: bool = False
     #: ``12.2``: killing a Resolve-bearing foe must always be weighed as a Misdeed.
     misdeed_check: bool = False
 
@@ -607,7 +609,7 @@ def resolve_attack(
     protection = _protection(attacker, target, attack.roll, decl.form, pierced, ctx=ctx, rng=rng)
     wound = None
     if protection is not None and protection.wounded:
-        wound = _wound(target, decl.form, ctx=ctx, rng=rng, table=severity_table)
+        wound = _wound(target, decl.form, ctx=ctx, rng=rng, table=severity_table, attacker=attacker)
 
     return AttackOutcome(
         declaration=decl,
@@ -623,6 +625,9 @@ def resolve_attack(
         intercepted_by=None if intercept is None else intercept.source,
         restore_full_endurance=(
             intercept is not None and bool(intercept.payload.get("restore_full_endurance"))
+        ),
+        restore_half_endurance=(
+            intercept is not None and bool(intercept.payload.get("restore_half_endurance"))
         ),
         misdeed_check=not target.is_hero and target.adversary.template.misdeed_check_required,
     )
@@ -837,6 +842,20 @@ def _protection(
         contributions = ctx.bus(attacker.ref).collect(hook, hook_ctx)
         ctx.consume(attacker.ref, contributions, hook_ctx)
         for contribution in contributions:
+            if isinstance(contribution, ActionContribution):
+                # A Fell Ability that costs drive, such as Horrible Strength: "if the
+                # creature scores a Piercing Blow, spend 1 Hate to make the target's
+                # Protection roll Ill-favoured" (EC-018). Paid when the creature can afford it.
+                grant = contribution.payload.get("grant", {})
+                cost = int(contribution.payload.get("cost", 1))
+                if (
+                    grant.get("ill_favoured")
+                    and not attacker.is_hero
+                    and cost <= attacker.adversary.total_drive
+                ):
+                    attacker.adversary.spend_drive(cost)
+                    ill_favoured.append(str(contribution.source))
+                continue
             if not isinstance(contribution, FlagContribution):
                 continue
             if contribution.flag == "ill_favoured":
@@ -905,6 +924,7 @@ def _wound(
     ctx: RulesContext,
     rng: Randomness,
     table: LookupTable[Any] | None,
+    attacker: Combatant | None = None,
 ) -> WoundOutcome:
     """Resolve one Wound (``08.8``, ``12.3``).
 
@@ -935,7 +955,18 @@ def _wound(
     hook_ctx = ctx.hook_context(Hook.MODIFY_WOUND_SEVERITY_ROLL, target.actor)
     favoured: list[str] = []
     ill_favoured: list[str] = []
-    for contribution in ctx.bus(target.ref).collect(Hook.MODIFY_WOUND_SEVERITY_ROLL, hook_ctx):
+    contributions = list(ctx.bus(target.ref).collect(Hook.MODIFY_WOUND_SEVERITY_ROLL, hook_ctx))
+    if attacker is not None and not attacker.is_hero:
+        # Deadly Wound sits on the creature, not the hero: "wounded targets make an
+        # Ill-favoured Feat die roll" (EC-018). Only an adversary's effects are read, so a
+        # hero's own "when I am Wounded" effects can't leak onto someone else's roll.
+        attacker_ctx = ctx.hook_context(
+            Hook.MODIFY_WOUND_SEVERITY_ROLL, attacker.actor, target=target.actor
+        )
+        contributions += ctx.bus(attacker.ref).collect(
+            Hook.MODIFY_WOUND_SEVERITY_ROLL, attacker_ctx
+        )
+    for contribution in contributions:
         if isinstance(contribution, FlagContribution):
             (favoured if contribution.flag == "favoured" else ill_favoured).append(
                 str(contribution.source)
@@ -1040,6 +1071,8 @@ def apply_attack(state: CombatState, outcome: AttackOutcome, *, ctx: RulesContex
 
     if outcome.restore_full_endurance:
         target.adversary.endurance = target.adversary.template.endurance
+    elif outcome.restore_half_endurance:
+        target.adversary.endurance = -(-target.adversary.template.endurance // 2)
     elif target.is_hero:
         events += change_endurance(
             target.hero, -outcome.endurance_loss, ChangeSource.COMBAT, ctx=ctx

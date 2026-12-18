@@ -164,6 +164,10 @@ hero whose Shadow equals maximum Hope — contributes an ill-favoured source to 
 `RollRequest`. That is an effect registered on `MODIFY_ROLL_REQUEST`, not a special case
 in `resolve()`.
 
+A roll made with one of the hero's **Favoured Skills** is Favoured (core rules p. 20).
+The mark is on the sheet, not on the bus, so `build_request` adds the source
+`"skill:favoured"` itself whenever the character reports `is_favoured(ability)` (EC-015).
+
 ### 2.3.3 Success dice count
 
 ```python

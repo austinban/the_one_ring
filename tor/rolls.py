@@ -495,6 +495,10 @@ class Support:
     approved: bool = False
 
 
+#: The Favoured source a Favoured Skill contributes (``02.3.2``, EC-015).
+FAVOURED_SKILL_SOURCE = "skill:favoured"
+
+
 def build_request(
     character: RollingCharacter,
     ability: AbilityId | None,
@@ -568,6 +572,11 @@ def build_request(
                 favoured.append(str(contribution.value))
             elif contribution.flag == "ill_favoured":
                 ill_favoured.append(str(contribution.value))
+    # p. 20: a roll using one of the hero's Favoured Skills is Favoured. The mark lives on
+    # the sheet, not on the bus, so it is read here; adversaries have no such method.
+    is_favoured = getattr(character, "is_favoured", None)
+    if ability is not None and callable(is_favoured) and is_favoured(ability):
+        favoured.append(FAVOURED_SKILL_SOURCE)
 
     total_bonus = bonus_dice + effect_dice
     if spend_hope:

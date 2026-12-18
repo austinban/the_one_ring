@@ -162,7 +162,7 @@ The recurring mechanical shapes in the base game, and the factory each maps to:
 | Loses 1 drive at the start of each round engaged in close combat with an opponent wielding a torch or burning item | `drain_drive_on_environment` | |
 | All attack rolls Favoured while in darkness | `favour_rolls` + predicate | |
 | **Hatred (subject)**: all attacks against a named target type are Favoured — or in some cases *all* the creature's rolls | `favour_rolls` + subject param | the parameterised subject is the point |
-| Wounded targets roll Wound Severity **Ill-favoured** | `modify_wound_severity` | |
+| Wounded targets roll Wound Severity **Ill-favoured** | `set_flag` on `MODIFY_WOUND_SEVERITY_ROLL` | read from the **attacking** creature's bus as well as the target's (EC-018) |
 | Exposes a bespoke combat task: a RIDDLE roll in Forward stance strips 1 drive, plus 1 per Success icon | `grant_combat_task` | pattern P3 again |
 
 Two shapes need real Python because they restructure the damage pipeline:
@@ -170,7 +170,8 @@ Two shapes need real Python because they restructure the damage pipeline:
 ```python
 def hideous_toughness(ctx: HookContext, loss: int) -> DamageInterception:
     """If this loss would take the creature to zero Endurance, it instead causes a
-    Piercing Blow. Then, if the creature is still alive, it returns to full Endurance."""
+    Piercing Blow. Then, if the creature is still alive, its Endurance is set back to half
+    its maximum, rounding up (core rules p. 151; EC-018)."""
 
 def deathless(ctx: HookContext, wound: WoundEvent) -> WoundInterception:
     """Spend 1 drive to cancel the Wound. Damage that would reduce the creature to zero

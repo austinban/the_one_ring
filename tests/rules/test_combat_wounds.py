@@ -320,16 +320,18 @@ class TestAdversaryWounds:
 
 class TestInterceptors:
     def test_hideous_toughness_replaces_the_killing_blow(self, fight) -> None:
-        # 12.6: the loss instead causes a Piercing Blow, and the creature returns to full.
+        # 12.6 / EC-018: the loss instead causes a Piercing Blow, and the creature's
+        # Endurance is set back to half its maximum, rounding up.
         f, hero, foe = duel(fight, template=BRUTE)
         f.register(foe.instance_id, "hideous_toughness", EffectSource.acquired("fell_ability"))
         foe.endurance = 3
         _, outcome = swing(f, hero, foe, feats=(2,), successes=(6, 6, 6))
         assert outcome.intercepted_by == "hideous_toughness"
         assert outcome.piercing_blow, "the loss becomes a Piercing Blow instead"
-        assert outcome.restore_full_endurance
+        assert outcome.restore_half_endurance and not outcome.restore_full_endurance
         apply_attack(f.state, outcome, ctx=f.ctx)
-        assert foe.endurance == foe.template.endurance
+        if foe.taken_out is None:
+            assert foe.endurance == -(-foe.template.endurance // 2)
 
     def test_it_does_not_fire_on_a_survivable_blow(self, fight) -> None:
         f, hero, foe = duel(fight, template=BRUTE)
@@ -427,3 +429,72 @@ class TestMisdeedPrompt:
         _, outcome = swing(f, hero, foe, feats=(10,), successes=(6, 6, 6))
         events = apply_attack(f.state, outcome, ctx=f.ctx)
         assert EventKind.MISDEED_CHECK_PROMPT not in {e.kind for e in events}
+
+
+class TestFellAbilitiesFromTheBook:
+    """EC-018: three Fell Abilities that the engine applied wrongly or not at all."""
+
+    @staticmethod
+    def _give(f, ref, effect_id: str, factory: str, params: dict) -> None:
+        from tor.effects.bus import EffectKind
+        from tor.effects.library import build_effect
+
+        f.buses[ref].register(
+            build_effect(EffectId(effect_id), EffectKind.FELL_ABILITY, factory, params),
+            EffectSource.acquired("fell_ability"),
+        )
+
+    def test_deadly_wound_makes_the_heros_severity_roll_ill_favoured(self, fight) -> None:
+        # p. 157: "Wounded targets make an Ill-favoured Feat die roll" - the ability is the
+        # creature's, so it has to be read from the attacker's bus.
+        f, hero, foe = duel(fight, template=RUFFIAN)
+        self._give(
+            f,
+            foe.instance_id,
+            "deadly_wound",
+            "set_flag",
+            {"hook": "MODIFY_WOUND_SEVERITY_ROLL", "flag": "ill_favoured"},
+        )
+        _, outcome = strike(f, foe, hero, successes=(6, 6), prot_feats=(1, 9, 3))
+        assert outcome.protection.wounded
+        assert outcome.wound.roll.request.ill_favoured_sources == ("deadly_wound",)
+        assert len(outcome.wound.roll.feat_dice) == 2
+
+    def test_horrible_strength_spends_hate_for_an_ill_favoured_protection(self, fight) -> None:
+        # p. 153: "If the creature scores a Piercing Blow, spend 1 Hate to make the
+        # target's Protection roll Ill-favoured."
+        f, hero, foe = duel(fight, template=RUFFIAN)
+        self._give(
+            f,
+            foe.instance_id,
+            "horrible_strength",
+            "spend_drive_for",
+            {
+                "hook": "MODIFY_TARGET_PROTECTION_ROLL",
+                "cost": 1,
+                "trigger": "piercing_blow",
+                "grant": {"ill_favoured": True},
+            },
+        )
+        before = foe.total_drive
+        _, outcome = strike(f, foe, hero, successes=(6, 6), prot_feats=(9, 9, 1))
+        assert outcome.protection.roll.request.ill_favoured_sources == ("horrible_strength",)
+        assert foe.total_drive == before - 1
+
+    def test_horrible_strength_needs_hate_to_spend(self, fight) -> None:
+        f, hero, foe = duel(fight, template=RUFFIAN)
+        self._give(
+            f,
+            foe.instance_id,
+            "horrible_strength",
+            "spend_drive_for",
+            {
+                "hook": "MODIFY_TARGET_PROTECTION_ROLL",
+                "cost": 1,
+                "trigger": "piercing_blow",
+                "grant": {"ill_favoured": True},
+            },
+        )
+        foe.spend_drive(foe.total_drive)
+        _, outcome = strike(f, foe, hero, successes=(6, 6), prot_feats=(9, 1))
+        assert outcome.protection.roll.request.ill_favoured_sources == ()

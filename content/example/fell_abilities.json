@@ -19,7 +19,7 @@
   {"id": "hideous_toughness", "name": "Hideous Toughness",
    "factory": "spend_drive_for",
    "params": {"hook": "DAMAGE_INTERCEPT", "cost": 0, "trigger": "would_reach_zero",
-              "grant": {"piercing_blow": true, "restore_full_endurance": true}}},
+              "grant": {"piercing_blow": true, "restore_half_endurance": true}}},
 
   {"id": "deathless", "name": "Deathless",
    "factory": "offer_action",

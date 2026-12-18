@@ -273,6 +273,29 @@ class TestLoad:
         )
         assert recompute_load(hero, ctx=make_ctx(hero, bus=bus)) == 6
 
+    def test_redoubtable_halves_armour_and_helm_but_not_shield(self) -> None:
+        # EC-016: the Dwarves' blessing halves worn armour and helm Load, rounding up.
+        hero = make_hero(
+            gear=Gear(
+                armour=ArmourInstance(type_id=MAIL),
+                helm=ArmourInstance(type_id=HELM),
+                shield=ShieldInstance(type_id=SHIELD),
+            )
+        )
+        bus = EffectBus()
+        bus.register(
+            build_effect(
+                EffectId("redoubtable"),
+                EffectKind.CULTURAL_BLESSING,
+                "halve_item_load",
+                {"slots": ["armour", "helm"]},
+            ),
+            EffectSource.culture("dwarves"),
+        )
+        odd = FakeGear(armour_load=9)
+        # 9 -> 5 (rounded up), helm 4 -> 2, shield 3 untouched.
+        assert recompute_load(hero, ctx=make_ctx(hero, bus=bus, gear=odd)) == 5 + 2 + 3
+
     def test_an_items_load_is_floored_at_zero(self) -> None:
         # A -2 modifier on a Load-1 item must not make the hero lighter for wearing it.
         hero = make_hero(gear=Gear(weapons=[WeaponInstance(type_id=BLADE)]))

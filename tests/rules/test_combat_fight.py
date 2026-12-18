@@ -207,7 +207,8 @@ class TestAWholeFight:
             state,
             TaskDeclaration(actor=rallier.ref, task=CombatTask.RALLY_COMRADES),
             ctx=ctx,
-            rng=ScriptedRandomness(feats=[10], successes=[4, 4]),
+            # ENHEARTEN is one of this hero's Favoured Skills, so two Feat dice (p. 20).
+            rng=ScriptedRandomness(feats=[10, 10], successes=[4, 4]),
         )
         apply_task(state, outcome, ctx=ctx)
         assert fighter.ref in outcome.affected

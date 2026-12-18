@@ -261,7 +261,7 @@ book's ~80 special abilities require no Python at all:
 Reserve hand-written Python for the genuinely irregular ones. From the book that is
 roughly: the once-per-career deadly-Wound survival; the reroll-all-dice foresight gift;
 the disappear-by-spending-an-icon Hobbit virtue; Hideous Toughness (damage that would
-reduce to zero instead causes a Piercing Blow and restores full Endurance); Deathless
+reduce to zero instead causes a Piercing Blow and sets Endurance back to half its maximum); Deathless
 (spend drive to cancel a Wound, ineffective against weapons enchanted against that
 creature type); Cleaving; and Hollow Steel.
 

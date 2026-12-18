@@ -211,21 +211,22 @@ All follow the same shape — a list of effect definitions:
 
 ```json
 {"virtues": [
-  {"id": "hardiness", "name": "Hardiness", "repeatable": true,
+  {"id": "hardiness", "name": "Hardiness", "repeatable": false,
    "factory": "numeric_modifier",
    "params": {"hook": "MODIFY_MAX_ENDURANCE", "delta": 2}},
 
-  {"id": "mastery", "name": "Mastery", "repeatable": true,
+  {"id": "mastery", "name": "Mastery", "repeatable": false,
    "factory": "make_favoured", "requires_choice": {"skills": 2}},
 
-  {"id": "prowess", "name": "Prowess", "repeatable": true,
+  {"id": "prowess", "name": "Prowess", "repeatable": false,
    "factory": "numeric_modifier", "requires_choice": {"attribute": 1},
    "params": {"hook": "MODIFY_ATTRIBUTE_TN", "delta": -1}}
 ]}
 ```
 
-Standard Virtues are **repeatable** — a player may take the same one more than once.
-Cultural Virtues are not, and additionally require `wisdom >= 2` and matching culture:
+Each Virtue, standard or Cultural, can be taken **only once** (core rules p. 80; EC-020), so
+`repeatable` is `false` for all of them. Cultural Virtues additionally require `wisdom >= 2`
+and a matching culture:
 
 ```json
 {"cultural_virtues": [

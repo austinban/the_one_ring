@@ -762,6 +762,16 @@ def choose_gear(
     # A Combat Proficiency bought from 0 at stage 6 earns a weapon like any other, so the
     # ratings read here are the post-Previous-Experience ones, not stage 3's.
     proficiencies = _ratings(draft.proficiencies, draft.previous_experience_spend)
+    # A weapon that can only be held in two hands needs no grip choice (EC-019): fill it in.
+    choice = replace(
+        choice,
+        weapons=tuple(
+            replace(w, two_handed=True)
+            if pack.weapon(w.item).two_handed_only and not w.two_handed
+            else w
+            for w in choice.weapons
+        ),
+    )
     _check_weapons(choice.weapons, proficiencies, culture, pack)
     _check_armour(choice, culture, tier, pack)
     _check_useful_items(choice.useful_items, pack, tier)

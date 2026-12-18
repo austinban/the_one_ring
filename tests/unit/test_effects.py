@@ -74,7 +74,8 @@ class TestRegistration:
         assert not bus.registered(EffectId("hardiness"))
 
     def test_the_same_effect_from_two_sources_is_legal(self) -> None:
-        # Hardiness is repeatable: a hero may hold it twice, from two acquisitions.
+        # The bus allows one effect from two sources - the same Reward on two items, say.
+        # (Virtues can each be taken only once, p. 80; that is a progression rule, not a bus one.)
         bus = EffectBus()
         bus.register(numeric("hardiness", 2), EffectSource.acquired("first"))
         bus.register(numeric("hardiness", 2), EffectSource.acquired("second"))
@@ -351,6 +352,115 @@ class TestFactories:
             numeric("hardiness", 2, hook=Hook.MODIFY_MAX_ENDURANCE), EffectSource.acquired()
         )
         assert bus.apply_numeric(Hook.MODIFY_MAX_ENDURANCE, ctx(), base=20).value == 22
+
+    def test_composite_keeps_every_part(self) -> None:
+        # EC-017: Stone-hard Favours a roll *and* adds +1 max Endurance; both must apply.
+        effect = build_effect(
+            EffectId("two_parts"),
+            EffectKind.CULTURAL_VIRTUE,
+            "composite",
+            {
+                "parts": [
+                    {
+                        "factory": "numeric_modifier",
+                        "params": {"hook": "MODIFY_MAX_ENDURANCE", "delta": 1},
+                    },
+                    {
+                        "factory": "numeric_modifier",
+                        "params": {"hook": "MODIFY_MAX_HOPE", "delta": 1},
+                    },
+                    {
+                        "factory": "numeric_modifier",
+                        "params": {"hook": "MODIFY_MAX_HOPE", "delta": 2},
+                    },
+                ]
+            },
+        )
+        bus = EffectBus()
+        bus.register(effect, EffectSource.acquired())
+        assert (
+            bus.apply_numeric(
+                Hook.MODIFY_MAX_ENDURANCE, ctx(Hook.MODIFY_MAX_ENDURANCE), base=20
+            ).value
+            == 21
+        )
+        assert (
+            bus.apply_numeric(Hook.MODIFY_MAX_HOPE, ctx(Hook.MODIFY_MAX_HOPE), base=10).value == 13
+        )
+
+    def test_composite_parts_keep_their_own_predicates(self) -> None:
+        effect = build_effect(
+            EffectId("gated"),
+            EffectKind.CULTURAL_VIRTUE,
+            "composite",
+            {
+                "parts": [
+                    {
+                        "factory": "numeric_modifier",
+                        "params": {
+                            "hook": "MODIFY_MAX_HOPE",
+                            "delta": 5,
+                            "predicate": {"flag": "never"},
+                        },
+                    },
+                    {
+                        "factory": "numeric_modifier",
+                        "params": {"hook": "MODIFY_MAX_HOPE", "delta": 1},
+                    },
+                ]
+            },
+        )
+        bus = EffectBus()
+        bus.register(effect, EffectSource.acquired())
+        assert (
+            bus.apply_numeric(Hook.MODIFY_MAX_HOPE, ctx(Hook.MODIFY_MAX_HOPE), base=10).value == 11
+        )
+
+    def test_a_parts_usage_budget_leaves_the_other_parts_alone(self) -> None:
+        # Elbereth Gilthoniel!: Inspiration a limited number of times, +1 max Hope always.
+        effect = build_effect(
+            EffectId("budgeted"),
+            EffectKind.CULTURAL_VIRTUE,
+            "composite",
+            {
+                "parts": [
+                    {
+                        "factory": "grant_inspiration",
+                        "params": {"usage": {"scope": "adventuring_phase", "limit": 1}},
+                    },
+                    {
+                        "factory": "numeric_modifier",
+                        "params": {"hook": "MODIFY_MAX_HOPE", "delta": 1},
+                    },
+                ]
+            },
+        )
+        assert effect.budgeted_hooks == frozenset({Hook.MODIFY_INSPIRATION})
+        bus = EffectBus()
+        bus.register(effect, EffectSource.acquired())
+        inspire = ctx(Hook.MODIFY_INSPIRATION)
+        assert bus.collect(Hook.MODIFY_INSPIRATION, inspire)
+        bus.consume(EffectId("budgeted"), inspire)
+        assert not bus.collect(Hook.MODIFY_INSPIRATION, inspire), "the one use is spent"
+        assert (
+            bus.apply_numeric(Hook.MODIFY_MAX_HOPE, ctx(Hook.MODIFY_MAX_HOPE), base=10).value == 11
+        )
+
+    def test_cap_at_stat_limits_to_half_heart_rounding_up(self) -> None:
+        # EC-017: Allegiance of the Dunedain - Fellowship Phase Hope limited to half HEART.
+        effect = build_effect(
+            EffectId("allegiance"),
+            EffectKind.CULTURAL_BLESSING,
+            "cap_at_stat",
+            {"hook": "MODIFY_HOPE_RECOVERY", "stat": "heart", "divide_by": 2, "base_key": "amount"},
+        )
+        bus = EffectBus()
+        bus.register(effect, EffectSource.acquired())
+        actor = FakeCharacter(heart=5)
+        big = ctx(Hook.MODIFY_HOPE_RECOVERY, actor=actor, extra={"amount": 5})
+        small = ctx(Hook.MODIFY_HOPE_RECOVERY, actor=actor, extra={"amount": 2})
+        assert bus.apply_numeric(Hook.MODIFY_HOPE_RECOVERY, big, base=5).value == 3
+        assert bus.apply_numeric(Hook.MODIFY_HOPE_RECOVERY, small, base=2).value == 2
 
     def test_greater_of_takes_the_larger(self) -> None:
         # 13.7.5: "+3, or your VALOUR, whichever is higher".
@@ -629,6 +739,18 @@ class TestBuildRequest:
         )
         assert request.favoured_sources == ("stout_hearted",)
         assert request.policy is FeatDicePolicy.FAVOURED
+
+    def test_a_favoured_skill_makes_its_roll_favoured(self) -> None:
+        # p. 20 / EC-015: the mark is on the sheet, so no effect has to say so.
+        actor = FakeCharacter(ratings={"stealth": 2})
+        actor.is_favoured = lambda ability: ability == AbilityId("stealth")  # type: ignore[attr-defined]
+        favoured = build_request(
+            actor, AbilityId("stealth"), bus=actor.effects, purpose=RollPurpose.SKILL
+        )
+        plain = build_request(actor, AbilityId("awe"), bus=actor.effects, purpose=RollPurpose.SKILL)
+        assert favoured.favoured_sources == ("skill:favoured",)
+        assert favoured.policy is FeatDicePolicy.FAVOURED
+        assert plain.policy is FeatDicePolicy.NORMAL
 
     def test_extra_hooks_fold_into_the_same_request(self) -> None:
         # 04.3 gives each subsystem its own "modify this roll" hook so that a Cultural
