@@ -198,10 +198,31 @@ class MagicalItem:
     name: str
     kind: MagicalItemKind
     blessings: tuple[AbilityId, ...]
+    #: An item's capabilities may not be apparent when found (p. 162). Until they are
+    #: learned, the Blessing still lends its dice, but the bearer cannot call on it for a
+    #: magical success (EC-055).
+    revealed: bool = True
 
     @property
     def ref(self) -> str:
         return f"magic:{self.name}"
+
+
+@dataclass(slots=True)
+class PreciousObject:
+    """A jewel, crown or heirloom from a Hoard (``13.6``, pp. 159-160).
+
+    Its ``value`` is Treasure carved out of the Hoard, not added to it, and is counted in
+    the bearer's carried Treasure. ``origin`` is the craftsmanship table's answer — who
+    made it and where — which says which folk might hold it dear.
+    """
+
+    name: str
+    value: int
+    form: str = ""
+    material: str = ""
+    origin: str = ""
+    cursed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

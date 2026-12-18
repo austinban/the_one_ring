@@ -194,6 +194,14 @@ Craftsmanship values are drawn from the same vocabulary as Famous item craftsman
 
 Note: a **cursed** Precious Object may be denied any sentimental value.
 
+**As built** (`tor.rules.treasure`): `PreciousObject` (name, value, form, material, origin,
+cursed) on `Hero.precious_objects`; `roll_precious_object` over the three tables
+`precious_form`, `precious_material` and `precious_craftsmanship`; `set_aside_precious`; and
+`offer_precious_object`, which drops the object and adds the Loremaster's sentimental bonus,
+none if cursed. The craftsmanship table names six makers, more than the Famous enum, so
+`origin` is a string. `MagicalItem.revealed`: an unknown Blessing lends its dice but no
+magical success until `reveal_blessings`.
+
 ## 13.7 Famous Weapons and Armour
 
 Ordinary superior craftsmanship is already covered by **Rewards** (`15.4`). Famous Weapons

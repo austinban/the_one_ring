@@ -9,7 +9,7 @@ Phase (``tor.rules.fellowship``), where both ways of doing it happen.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from tor.content.pack import ContentPack
@@ -183,6 +183,8 @@ def blessing_effects(item: MagicalItem) -> list[tuple[EffectId, Effect]]:
                 ),
             )
         )
+        if not item.revealed:
+            continue  # an unknown Blessing cannot be called on for a magical success
         effects.append(
             (
                 EffectId(base + "_magic"),
@@ -487,3 +489,86 @@ def lift_curse(
         )
     )
     return events
+
+
+# -- learning an item's Blessings (p. 162, p. 123) ---------------------------------------------
+
+
+def reveal_blessings(hero: Hero, item_name: str, *, bus: EffectBus) -> list[Event]:
+    """The bearer learns what an item's Blessings are — by Meet Patron, Study Magical Items,
+    or finding out while adventuring. From now on they may call on it for a magical success.
+    """
+    item = next((m for m in hero.magical_items if m.name == item_name), None)
+    if item is None:
+        raise RuleViolation(
+            f"{hero.name} bears no item called {item_name!r}", rule_reference="magical_item"
+        )
+    if item.revealed:
+        return []
+    item.revealed = True
+    for effect_id, effect in blessing_effects(item):
+        if not bus.registered(effect_id):
+            bus.register(effect, EffectSource.item(item.ref))
+    return [
+        Event(
+            kind=EventKind.BLESSINGS_REVEALED,
+            actor=hero.id,
+            payload={"item": item.name, "blessings": [str(s) for s in item.blessings]},
+        )
+    ]
+
+
+# -- Precious Objects (13.6, pp. 159-160) -----------------------------------------------------
+
+#: The three Success-die tables a Precious Object is rolled up on.
+PRECIOUS_TABLES = ("precious_form", "precious_material", "precious_craftsmanship")
+
+
+def roll_precious_object(pack: ContentPack, rng: Randomness) -> tuple[str, str, str]:
+    """Form, main material and craftsmanship, one Success die each; a material row may roll
+    again for the sub-variety."""
+    form, material, origin = (str(pack.table(t).resolve(rng)) for t in PRECIOUS_TABLES)
+    return form, material, origin
+
+
+def set_aside_precious(hoard_treasure: int, value: int) -> int:
+    """Carve a Precious Object's worth out of a Hoard; returns what is left to share."""
+    if value < 1:
+        raise RuleViolation(
+            "a Precious Object is worth at least 1", rule_reference="precious_value"
+        )
+    if value > hoard_treasure:
+        raise RuleViolation(
+            f"the Hoard holds {hoard_treasure} Treasure; a Precious Object is carved out of it",
+            rule_reference="precious_value",
+        )
+    return hoard_treasure - value
+
+
+def offer_precious_object(hero: Hero, name: str, sentimental: int) -> list[Event]:
+    """Give a Precious Object to a folk whose tradition reaches back to its making (p. 160).
+
+    It leaves the hero's hands, and they receive its worth back with a bonus for its
+    sentimental value — the Loremaster's figure. A cursed one is denied that bonus (p. 167).
+    The Treasure was already counted while it was carried, so only the bonus is new.
+    """
+    item = next((p for p in hero.precious_objects if p.name == name), None)
+    if item is None:
+        raise RuleViolation(
+            f"{hero.name} carries no Precious Object called {name!r}",
+            rule_reference="precious_object",
+        )
+    if sentimental < 0:
+        raise RuleViolation(
+            "a sentimental bonus cannot be negative", rule_reference="precious_bonus"
+        )
+    bonus = 0 if item.cursed else sentimental
+    hero.precious_objects.remove(item)
+    hero.treasure = replace(hero.treasure, carried=hero.treasure.carried + bonus)
+    return [
+        Event(
+            kind=EventKind.PRECIOUS_OBJECT_OFFERED,
+            actor=hero.id,
+            payload={"name": item.name, "value": item.value, "bonus": bonus},
+        )
+    ]

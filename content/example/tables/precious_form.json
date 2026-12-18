@@ -1,0 +1,6 @@
+{"id": "precious_form", "die": "success",
+ "comment": "13.6 Precious Object form. Placeholder values.",
+ "rows": [
+   {"match": [1, 3], "value": "example_brooch"},
+   {"match": [4, 6], "value": "example_ring"}
+ ]}

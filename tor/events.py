@@ -134,6 +134,8 @@ class EventKind(StrEnum):
     TREASURY_VISITED = "treasury_visited"
     CURSE_TAKEN_HOLD = "curse_taken_hold"
     CURSE_LIFTED = "curse_lifted"
+    BLESSINGS_REVEALED = "blessings_revealed"
+    PRECIOUS_OBJECT_OFFERED = "precious_object_offered"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

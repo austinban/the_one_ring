@@ -1,0 +1,6 @@
+{"id": "precious_craftsmanship", "die": "success",
+ "comment": "13.6 Precious Object craftsmanship: where and by whom it was made. Placeholder values.",
+ "rows": [
+   {"match": [1, 3], "value": "example_mannish"},
+   {"match": [4, 6], "value": "example_elven"}
+ ]}

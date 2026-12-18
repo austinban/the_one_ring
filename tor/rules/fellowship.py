@@ -718,7 +718,9 @@ def take_undertaking(
 
     Heal Scars spends 5 Adventure points and heals a Scar; Raise an Heir moves up to 5
     Adventure points (matched by Treasure) into the heir's reserve. The others are
-    narrative or are applied by the caller (Strengthen Fellowship, Ponder Maps).
+    narrative or are applied by the caller (Strengthen Fellowship, Ponder Maps, and Study
+    Magical Items or Meet Patron revealing Blessings through
+    ``tor.rules.treasure.reveal_blessings``, which this subsystem may not import).
     """
     who = None if hero is None else str(hero.id)
     validate_undertakings([*phase.undertakings, (undertaking_id, who)], phase, heroes, pack)

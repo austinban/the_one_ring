@@ -11,7 +11,13 @@ from tor.effects.bus import EffectBus, EffectSource
 from tor.effects.hooks import Hook
 from tor.errors import RuleViolation
 from tor.events import EventKind
-from tor.model.gear import Craftsmanship, MagicalItem, MagicalItemKind, WeaponInstance
+from tor.model.gear import (
+    Craftsmanship,
+    MagicalItem,
+    MagicalItemKind,
+    PreciousObject,
+    WeaponInstance,
+)
 from tor.model.hero import RewardInstance
 from tor.model.ids import AbilityId, EffectId, ItemId
 from tor.rolls import RollPurpose, build_request
@@ -33,8 +39,12 @@ from tor.rules.treasure import (
     famous_item_problems,
     lift_curse,
     magical_find,
+    offer_precious_object,
+    reveal_blessings,
     roll_blessings,
     roll_hoard,
+    roll_precious_object,
+    set_aside_precious,
     shadow_taint_points,
     take_hold,
 )
@@ -325,3 +335,52 @@ class TestAttributeTn:
         )
         assert _skill(hero, bus, AbilityId("lore")).target_number == 13
         assert _skill(hero, bus, AWE).target_number == 14
+
+
+class TestHiddenBlessings:
+    def test_an_unknown_blessing_lends_dice_but_no_magical_success(self, pack: ContentPack) -> None:
+        hero = build_hero()
+        bus = EffectBus()
+        add_magical_item(
+            hero, MagicalItem("Ring", MagicalItemKind.ARTEFACT, (AWE,), revealed=False), bus=bus
+        )
+        assert _skill(hero, bus).bonus_dice == 2
+        with pytest.raises(RuleViolation):
+            _skill(hero, bus, magical_success=True)
+        events = reveal_blessings(hero, "Ring", bus=bus)
+        assert events[0].kind is EventKind.BLESSINGS_REVEALED
+        assert _skill(hero, bus, magical_success=True).magical_success
+        assert reveal_blessings(hero, "Ring", bus=bus) == []  # already known
+
+
+class TestPreciousObjects:
+    def test_rolled_on_three_tables_with_a_reroll(self, pack: ContentPack) -> None:
+        rng = ScriptedRandomness(successes=[6, 5, 3, 1])
+        assert roll_precious_object(pack, rng) == (
+            "example_ring",
+            "example_white_gem",
+            "example_mannish",
+        )
+        assert rng.exhausted
+
+    def test_carved_out_of_the_hoard(self) -> None:
+        assert set_aside_precious(12, 5) == 7
+        with pytest.raises(RuleViolation):
+            set_aside_precious(4, 5)
+        with pytest.raises(RuleViolation):
+            set_aside_precious(4, 0)
+
+    def test_offered_to_its_folk_for_a_sentimental_bonus(self) -> None:
+        from tor.model.conditions import TreasureHoldings
+
+        hero = build_hero()
+        hero.treasure = TreasureHoldings(carried=6)
+        hero.precious_objects += [
+            PreciousObject("Crown", 6, origin="example_mannish"),
+            PreciousObject("Dark Gem", 3, cursed=True),
+        ]
+        events = offer_precious_object(hero, "Crown", 4)
+        assert hero.treasure.carried == 10 and events[0].payload["bonus"] == 4
+        offer_precious_object(hero, "Dark Gem", 4)
+        assert hero.treasure.carried == 10  # a cursed one is denied its sentimental value
+        assert hero.precious_objects == []

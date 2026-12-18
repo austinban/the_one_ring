@@ -1,4 +1,4 @@
-{"id": "precious_objects", "die": "success",
+{"id": "precious_material", "die": "success",
  "comment": "Exercises the reroll chain of 13.6: a material row that chains into a second roll.",
  "rows": [
    {"match": [1, 2], "value": "example_gold"},
