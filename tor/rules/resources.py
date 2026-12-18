@@ -53,7 +53,7 @@ from tor.errors import RuleViolation
 from tor.events import Event, EventKind
 from tor.model.company import Company
 from tor.model.conditions import TreasureHoldings
-from tor.model.gear import ArmourInstance, Gear, ShieldInstance, WeaponInstance
+from tor.model.gear import ArmourInstance, Gear, Mount, ShieldInstance, WeaponInstance
 from tor.model.hero import Hero
 from tor.model.ids import EffectId, HeroId
 from tor.rolls import RollPurpose, RollResult
@@ -81,6 +81,7 @@ __all__ = [
     "resolve_rest",
     "short_rest",
     "spend_fellowship_for_hope",
+    "standard_mount",
     "treasure_load",
 ]
 
@@ -616,8 +617,13 @@ def move_treasure(
     origin: TreasurePlace,
     destination: TreasurePlace,
     ctx: RulesContext,
+    mount_capacity: int | None = None,
 ) -> list[Event]:
     """Shift Treasure between carried, on mounts, and cached (``07.4``).
+
+    ``mount_capacity`` is how much Treasure the hero's pack animals can bear — 10 points of
+    Load each (p. 50). A caller that knows it passes it, and loading beyond it is refused:
+    unlike the hero's own soft Load cap, a pony cannot be made to carry more.
 
     Not expressible as two :func:`change_treasure` calls: those would emit two events and
     pass through a state where the hero's total dipped, which a replay would faithfully
@@ -642,6 +648,14 @@ def move_treasure(
             f"cannot move {amount} Treasure from {origin}; only {available} there",
             rule_reference="treasure_move",
         )
+
+    if destination is TreasurePlace.ON_MOUNTS and mount_capacity is not None:
+        room = mount_capacity - hero.treasure.on_mounts
+        if amount > room:
+            raise RuleViolation(
+                f"the pack animals can bear {mount_capacity} Treasure; there is room for {room}",
+                rule_reference="mount_treasure_capacity",
+            )
 
     load_before = carried_load(hero, ctx=ctx)
     hero.treasure = _with_place(hero, origin, available - amount)
@@ -1015,3 +1029,18 @@ def spend_fellowship_for_hope(
         if points:
             events += change_hope(heroes[hero_id], points, ChangeSource.FELLOWSHIP, ctx=ctx)
     return events
+
+
+def standard_mount(hero: Hero, ladder_pack: Any, name: str | None = None) -> Mount | None:
+    """The mount a hero's Standard of Living affords (p. 50): none for Poor or Frugal.
+
+    ``ladder_pack`` is anything with ``living_ladder()`` and ``living_tier()`` — the content
+    pack. A Virtue granting a finer beast says so through ``MODIFY_MOUNT_VIGOUR`` when the
+    journey asks, so this is the base beast only.
+    """
+    vigour = ladder_pack.living_tier(
+        hero.standard_of_living(ladder_pack.living_ladder())
+    ).mount_vigour
+    if vigour is None:
+        return None
+    return Mount(name=name or f"{hero.name}'s mount", vigour=vigour)

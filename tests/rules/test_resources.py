@@ -680,6 +680,38 @@ class TestTreasure:
         assert (hero.treasure.carried, hero.treasure.on_mounts) == (20, 10)
         assert events[0].payload["total"] == 30
 
+    def test_a_pack_animal_bears_no_more_than_its_capacity(self) -> None:
+        hero = make_hero(treasure=TreasureHoldings(carried=30, on_mounts=4))
+        with pytest.raises(RuleViolation, match="room for 6"):
+            move_treasure(
+                hero,
+                7,
+                origin=TreasurePlace.CARRIED,
+                destination=TreasurePlace.ON_MOUNTS,
+                ctx=make_ctx(hero),
+                mount_capacity=10,
+            )
+        move_treasure(
+            hero,
+            6,
+            origin=TreasurePlace.CARRIED,
+            destination=TreasurePlace.ON_MOUNTS,
+            ctx=make_ctx(hero),
+            mount_capacity=10,
+        )
+        assert hero.treasure.on_mounts == 10
+
+    def test_standard_of_living_decides_the_mount(self, pack) -> None:  # type: ignore[no-untyped-def]
+        from tor.model.conditions import StandardOfLiving
+        from tor.rules.resources import standard_mount
+
+        frugal = make_hero(starting_standard_of_living=StandardOfLiving.FRUGAL)
+        assert standard_mount(frugal, pack) is None  # Poor and Frugal afford no mount
+        common = standard_mount(make_hero(), pack)
+        assert common is not None and common.vigour == 1
+        mount = standard_mount(make_hero(treasure=TreasureHoldings(cached=100)), pack)
+        assert mount is not None and mount.vigour == 2  # Prosperous: a decent beast
+
     def test_moving_more_than_is_there_is_refused(self) -> None:
         hero = make_hero(treasure=TreasureHoldings(carried=5))
         with pytest.raises(RuleViolation, match="only 5 there"):
