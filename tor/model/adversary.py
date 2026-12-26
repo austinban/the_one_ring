@@ -159,6 +159,23 @@ class AdversaryInstance:
         if remainder := n - from_bonus:
             self.drive.spend(remainder)
 
+    def lose_drive(self, n: int = 1) -> int:
+        """Lose drive to something done *to* the creature (Craven, Fear of Fire, p. 147).
+
+        Not a spend: the creature chose nothing, so the per-round Might cap does not count
+        it. Bonus drive goes first, as with spending. Returns how much was actually lost.
+        """
+        lost = min(max(0, n), self.total_drive)
+        from_bonus = min(lost, self.bonus_drive)
+        self.bonus_drive -= from_bonus
+        if remainder := lost - from_bonus:
+            self.drive.spend(remainder)
+        return lost
+
+    def restore_drive(self, n: int = 1) -> int:
+        """Regain drive, never above the creature's own maximum (Yell of Triumph, p. 147)."""
+        return self.drive.restore(max(0, n))
+
     def can_spend(self, n: int) -> bool:
         """Whether ``n`` points could be spent now: the pool and the round's Might cap."""
         return n <= self.total_drive and self.drive_spent_this_round + n <= self.template.might

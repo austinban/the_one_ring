@@ -5,8 +5,10 @@
               "grant": {"hook": "MODIFY_ROLL_REQUEST", "ill_favoured": true}}},
 
   {"id": "strike_fear", "name": "Strike Fear",
-   "factory": "shadow_on_hit",
-   "params": {"points": 3, "source": "dread", "on_fail": "cannot_spend_hope"}},
+   "factory": "spend_drive_for",
+   "params": {"hook": "ON_ROUND_START", "cost": 1, "trigger": "on_turn",
+              "grant": {"inflict_shadow": 3, "source": "dread", "targets": "all_heroes_in_sight",
+                        "on_fail": "cannot_spend_hope"}}},
 
   {"id": "denizen_of_the_dark", "name": "Denizen of the Dark",
    "factory": "favour_rolls",

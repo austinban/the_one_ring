@@ -22,6 +22,7 @@ from tor.errors import RuleViolation, StateError
 from tor.events import Event, EventKind
 from tor.model.ids import AbilityId, CombatantId
 from tor.rolls import RollPurpose, RollResult, attribute_tn, build_request, resolve
+from tor.rules.combat.fell import craven_loss
 from tor.rules.combat.state import (
     CLOSE_STANCES,
     Advantage,
@@ -132,6 +133,12 @@ def resolve_task(
     """
     actor = state.combatant(decl.actor)
     _check_task_is_legal(state, actor, decl, ctx=ctx)
+    if decl.spend_hope and actor.daunted:
+        # Strike Fear, Thing of Terror: no Hope for the rest of the fight (p. 147, p. 152).
+        raise RuleViolation(
+            f"{actor.ref} is daunted and cannot spend Hope in this fight",
+            rule_reference="daunted_no_hope",
+        )
 
     hero = actor.hero
     ability = TASK_ABILITY[decl.task]
@@ -290,10 +297,21 @@ def apply_task(state: CombatState, outcome: TaskOutcome, *, ctx: RulesContext) -
     if decl.task is CombatTask.RALLY_COMRADES:
         state.rallied_this_round = True
 
+    events: list[Event] = []
     if outcome.succeeded:
         if decl.task is CombatTask.INTIMIDATE_FOE:
             for ref in outcome.affected:
-                state.combatant(ref).round_flags.weary = True
+                foe = state.combatant(ref)
+                foe.round_flags.weary = True
+                # Craven: an intimidated creature also loses 1 Hate (p. 147).
+                if lost := craven_loss(foe, decl.task.value, ctx=ctx):
+                    events.append(
+                        Event(
+                            kind=EventKind.FELL_ABILITY,
+                            actor=ref,
+                            payload={"ability": "craven", "drained": lost},
+                        )
+                    )
         elif decl.task is CombatTask.RALLY_COMRADES:
             for ref in outcome.affected:
                 state.combatant(ref).pending_flags.attack_bonus_dice += outcome.dice
@@ -304,6 +322,7 @@ def apply_task(state: CombatState, outcome: TaskOutcome, *, ctx: RulesContext) -
             actor.round_flags.prepared_shot += outcome.dice
 
     return [
+        *events,
         Event(
             kind=EventKind.COMBAT_TASK_RESOLVED,
             actor=decl.actor,
@@ -315,7 +334,7 @@ def apply_task(state: CombatState, outcome: TaskOutcome, *, ctx: RulesContext) -
                 "companion": decl.companion,
             },
             rolls=(outcome.roll,),
-        )
+        ),
     ]
 
 

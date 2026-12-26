@@ -90,6 +90,8 @@ class EventKind(StrEnum):
     WOUND_CANCELLED = "wound_cancelled"
     COMBATANT_OUT_OF_FIGHT = "combatant_out_of_fight"
     COMBAT_TASK_RESOLVED = "combat_task_resolved"
+    #: A Fell Ability fired or was invoked: drive drained or restored, Shadow inflicted.
+    FELL_ABILITY = "fell_ability"
     INTERFERENCE_CHANGED = "interference_changed"
     #: ``12.2``: the engine prompts, it never decides.
     MISDEED_CHECK_PROMPT = "misdeed_check_prompt"

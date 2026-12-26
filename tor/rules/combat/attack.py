@@ -56,9 +56,10 @@ from tor.rolls import (
     build_request,
     resolve,
 )
+from tor.rules.combat.fell import ON_ATTACK, PROTECTION, TARGETED, FellOffer, fell_offer, pay
 from tor.rules.combat.state import Combatant, CombatState, Stance
 from tor.rules.context import RulesContext
-from tor.rules.injury import roll_wound_severity, wound_hero
+from tor.rules.injury import LossLevel, PoisonState, roll_wound_severity, wound_hero
 from tor.rules.resources import ChangeSource, change_endurance
 from tor.tables import LookupTable
 
@@ -343,6 +344,11 @@ class AttackDeclaration:
     spend_drive: int = 0
     #: p. 143: an adversary **target** may spend drive for ``+1d`` on its PROTECTION roll.
     target_spend_drive: int = 0
+    #: Paid Fell Abilities the attacking creature buys for this attack (Fierce, Great Leap).
+    fell_abilities: tuple[EffectId, ...] = ()
+    #: Paid Fell Abilities the targeted creature buys against it: Snake-like Speed now,
+    #: Thick Hide when (and only if) it comes to roll PROTECTION.
+    target_fell_abilities: tuple[EffectId, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,15 +421,29 @@ def roll_attack(
     """
     attacker = state.combatant(decl.attacker)
     target = state.combatant(decl.target)
-    _check_attack_is_legal(attacker, target, decl)
+    bought = [fell_offer(attacker, a, ON_ATTACK, ctx=ctx) for a in decl.fell_abilities]
+    against = [o for o in _target_offers(target, decl, ctx=ctx) if o.trigger == TARGETED]
+    any_stance = any(o.grant.get("attack_any_stance") for o in bought)
+    _check_attack_is_legal(attacker, target, decl, any_stance=any_stance)
+    if decl.spend_hope and attacker.is_hero and attacker.daunted:
+        # Strike Fear, Thing of Terror: no Hope for the rest of the fight (p. 147, p. 152).
+        raise RuleViolation(
+            f"{attacker.ref} is daunted and cannot spend Hope in this fight",
+            rule_reference="daunted_no_hope",
+        )
 
+    if bought:
+        pay(attacker, bought, extra=decl.spend_drive)
     if decl.spend_drive:
         attacker.adversary.spend_drive(decl.spend_drive)
+    if against:
+        pay(target, against)
 
     stance_bonus, stance_penalty = _stance_dice(attacker, target, ranged=decl.form.ranged)
     flags = attacker.round_flags
     bonus = (
         decl.bonus_dice
+        + sum(int(o.grant.get("bonus_dice", 0)) for o in bought)
         + stance_bonus
         + flags.attack_bonus_dice
         + decl.spend_drive
@@ -466,6 +486,8 @@ def roll_attack(
         target=target.actor,
         extra={"ranged": decl.form.ranged, "volley": decl.volley},
         extra_hooks=(Hook.MODIFY_ATTACK_TN,),
+        favoured_sources=[str(o.source) for o in bought if o.grant.get("favoured")],
+        ill_favoured_sources=[str(o.source) for o in against if o.grant.get("ill_favoured")],
     )
     roll = resolve(request, rng)
     loss = _damage_rating(attacker, decl.form, ctx=ctx) if roll.succeeded else 0
@@ -478,7 +500,22 @@ def roll_attack(
     )
 
 
-def _check_attack_is_legal(attacker: Combatant, target: Combatant, decl: AttackDeclaration) -> None:
+def _target_offers(
+    target: Combatant, decl: AttackDeclaration, *, ctx: RulesContext
+) -> list[FellOffer]:
+    """The target's declared Fell Abilities, each matched to the moment it is bought for."""
+    offers = []
+    for ability in decl.target_fell_abilities:
+        try:
+            offers.append(fell_offer(target, ability, TARGETED, ctx=ctx))
+        except RuleViolation:
+            offers.append(fell_offer(target, ability, PROTECTION, ctx=ctx))
+    return offers
+
+
+def _check_attack_is_legal(
+    attacker: Combatant, target: Combatant, decl: AttackDeclaration, *, any_stance: bool = False
+) -> None:
     if not attacker.active:
         raise StateError(f"{attacker.ref} is no longer in the fight")
     if not target.active:
@@ -501,6 +538,19 @@ def _check_attack_is_legal(attacker: Combatant, target: Combatant, decl: AttackD
         raise RuleViolation(
             f"{attacker.ref} is in Rearward, which is ranged attacks only",
             rule_reference="rearward_is_ranged",
+        )
+    if (
+        not attacker.is_hero
+        and target.stance is Stance.REARWARD
+        and not decl.form.ranged
+        and not any_stance
+    ):
+        # p. 96: a Rearward hero is out of reach of close combat; Great Leap is the
+        # exception that proves it (p. 157).
+        raise RuleViolation(
+            f"{target.ref} is in Rearward, out of reach of close combat",
+            rule_reference="rearward_out_of_reach",
+            suggestion="attack with a ranged weapon, or buy Great Leap",
         )
 
 
@@ -558,6 +608,8 @@ class ProtectionOutcome:
     roll: RollResult | None
     modifier: int = 0
     automatic: bool = False
+    #: Fell Abilities the target paid for on this roll (Thick Hide).
+    fell_used: tuple[EffectId, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -594,6 +646,10 @@ class AttackOutcome:
     restore_half_endurance: bool = False
     #: ``12.2``: killing a Resolve-bearing foe must always be weighed as a Misdeed.
     misdeed_check: bool = False
+    #: Orc-poison: a Wound that also poisons the hero (p. 147, p. 134).
+    poison: PoisonState | None = None
+    #: Hideous Toughness: the creature is unaffected by an unarmed attack (p. 151).
+    unaffected_by: EffectId | None = None
 
 
 def resolve_attack(
@@ -619,6 +675,15 @@ def resolve_attack(
         return AttackOutcome(
             declaration=decl, roll=attack.roll, hit=False, endurance_loss=0, icon_budget=budget
         )
+    if (unharmed := _unaffected_by_unarmed(target, decl, ctx=ctx)) is not None:
+        return AttackOutcome(
+            declaration=decl,
+            roll=attack.roll,
+            hit=True,
+            endurance_loss=0,
+            icon_budget=budget,
+            unaffected_by=unharmed,
+        )
 
     applied, feat_shift, loss = _spend_icons(state, attacker, target, attack, plan, budget, ctx=ctx)
     pierced = _piercing_blow(attacker, target, attack.roll, decl.form, feat_shift, ctx=ctx)
@@ -640,10 +705,14 @@ def resolve_attack(
         ctx=ctx,
         rng=rng,
         spend_drive=decl.target_spend_drive,
+        fell=[o for o in _target_offers(target, decl, ctx=ctx) if o.trigger == PROTECTION],
     )
     wound = None
+    poison = None
     if protection is not None and protection.wounded:
         wound = _wound(target, decl.form, ctx=ctx, rng=rng, table=severity_table, attacker=attacker)
+        if target.is_hero:
+            poison = _poison_on_wound(attacker, target, ctx=ctx)
 
     return AttackOutcome(
         declaration=decl,
@@ -664,7 +733,38 @@ def resolve_attack(
             intercept is not None and bool(intercept.payload.get("restore_half_endurance"))
         ),
         misdeed_check=not target.is_hero and target.adversary.template.misdeed_check_required,
+        poison=poison,
     )
+
+
+def _unaffected_by_unarmed(
+    target: Combatant, decl: AttackDeclaration, *, ctx: RulesContext
+) -> EffectId | None:
+    """Hideous Toughness: an unarmed blow does nothing to the creature (p. 151).
+
+    Unarmed means no weapon at all: a Dagger is a Brawling weapon but still a blade.
+    """
+    if target.is_hero or decl.form.instance is not None or decl.form.proficiency != BRAWLING:
+        return None
+    for effect in ctx.bus(target.ref).effects():
+        if effect.params.get("unarmed_immune"):
+            return effect.id
+    return None
+
+
+def _poison_on_wound(
+    attacker: Combatant, target: Combatant, *, ctx: RulesContext
+) -> PoisonState | None:
+    """Orc-poison: a Wound from this creature also poisons the hero (p. 147)."""
+    hook_ctx = ctx.hook_context(Hook.ON_ATTACK_HIT, attacker.actor, target=target.actor)
+    for contribution in ctx.bus(attacker.ref).collect(Hook.ON_ATTACK_HIT, hook_ctx):
+        if (
+            isinstance(contribution, ActionContribution)
+            and contribution.action == "poison_on_wound"
+        ):
+            level = LossLevel(str(contribution.payload.get("level", LossLevel.SEVERE.value)))
+            return PoisonState(level=level, source=str(contribution.source))
+    return None
 
 
 def _spend_icons(
@@ -848,6 +948,7 @@ def _protection(
     ctx: RulesContext,
     rng: Randomness,
     spend_drive: int = 0,
+    fell: list[FellOffer] | None = None,
 ) -> ProtectionOutcome | None:
     """The PROTECTION roll (``08.7``). ``None`` when no Piercing Blow was scored.
 
@@ -917,13 +1018,20 @@ def _protection(
         weary = target.adversary.weary_this_round and not condition_immune
         if spend_drive:
             target.adversary.spend_drive(spend_drive)
+    # Thick Hide (p. 151): bought only once a PROTECTION roll is actually due, and only if
+    # the creature can still afford it after whatever else it spent this round.
+    used = [o for o in (fell or []) if not target.is_hero and target.adversary.can_spend(o.cost)]
+    for offer in used:
+        target.adversary.spend_drive(offer.cost)
     miserable = target.is_hero and target.hero.conditions.miserable and not condition_immune
     request = RollRequest(
         rating=armour,
         target_number=target_number,
         favoured_sources=tuple(favoured),
         ill_favoured_sources=tuple(ill_favoured),
-        bonus_dice=0 if target.is_hero else spend_drive,
+        bonus_dice=0
+        if target.is_hero
+        else spend_drive + sum(int(o.grant.get("bonus_dice", 0)) for o in used),
         weary=weary,
         eye_is_auto_failure=miserable,
         icon_inverted=not target.is_hero and target.adversary.template.icon_inverted,
@@ -934,7 +1042,9 @@ def _protection(
     # — but not an automatic failure, which never had a total to add to (02.3.4).
     rescued = modifier > 0 and roll.auto is None and roll.total + modifier >= target_number
     passed = roll.succeeded or rescued
-    return ProtectionOutcome(wounded=not passed, roll=roll, modifier=modifier)
+    return ProtectionOutcome(
+        wounded=not passed, roll=roll, modifier=modifier, fell_used=tuple(o.source for o in used)
+    )
 
 
 def _protection_profile(

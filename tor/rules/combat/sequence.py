@@ -23,6 +23,7 @@ from tor.model.hero import Hero
 from tor.model.ids import AbilityId, CombatantId
 from tor.rolls import RollPurpose, RollResult, attribute_tn, build_request, resolve
 from tor.rules.combat.engagement import may_take_rearward
+from tor.rules.combat.fell import round_start_effects
 from tor.rules.combat.state import (
     Combatant,
     CombatPhase,
@@ -314,6 +315,8 @@ def begin_round(state: CombatState, *, ctx: RulesContext) -> list[Event]:
         hook_ctx = ctx.hook_context(Hook.ON_ROUND_START, combatant.actor)
         contributions = ctx.bus(combatant.ref).collect(Hook.ON_ROUND_START, hook_ctx)
         ctx.consume(combatant.ref, contributions, hook_ctx)
+        # Fear of Fire, Hate Sunlight, Thing of Terror (p. 147, p. 152).
+        events += round_start_effects(state, combatant, contributions)
     return events
 
 

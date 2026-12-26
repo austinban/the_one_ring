@@ -246,6 +246,14 @@ class Combatant:
     pending_flags: RoundFlags = field(default_factory=RoundFlags)
     main_action_used: bool = False
     secondary_action_used: bool = False
+    #: Strike Fear and Thing of Terror: a hero who failed the Shadow test cannot spend Hope
+    #: for the rest of the fight (p. 147, p. 152).
+    daunted: bool = False
+    #: Dreadful Spells: a hero who failed the Shadow test, or was Miserable, lies senseless
+    #: until a companion rouses them with SONG or the fight ends (p. 152).
+    unconscious: bool = False
+    #: A hero wielding a torch or burning item, which drains a creature that Fears Fire.
+    bears_fire: bool = False
 
     @property
     def is_hero(self) -> bool:
@@ -266,7 +274,7 @@ class Combatant:
     @property
     def active(self) -> bool:
         """Still in the fight: not fled, not taken out, and not unconscious at zero."""
-        if self.fled or self.out_of_combat:
+        if self.fled or self.out_of_combat or self.unconscious:
             return False
         if isinstance(self.actor, AdversaryInstance):
             return self.actor.taken_out is None

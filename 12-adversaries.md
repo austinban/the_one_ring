@@ -173,6 +173,28 @@ uses it. A creature that starts a round with no drive left is Weary for that rou
 applies to its attack rolls **and** its PROTECTION rolls. An adversary target may also spend
 drive for `+1d` on a PROTECTION roll (`AttackDeclaration.target_spend_drive`).
 
+**How the table invokes them (`tor.rules.combat.fell`).** A paid ability is a
+`spend_drive_for` effect whose `trigger` names the moment it can be bought, and the engine
+never buys one unasked:
+
+| Trigger | Bought through | Abilities |
+|---|---|---|
+| `on_attack` | `AttackDeclaration.fell_abilities` | Fierce (`+1d`, Favoured), Great Leap (any stance) |
+| `targeted_by_attack` | `AttackDeclaration.target_fell_abilities` | Snake-like Speed (the attack is Ill-favoured) |
+| `protection_roll` | the same field, paid only once a PROTECTION roll is due | Thick Hide (`+2d`) |
+| `on_turn` | `use_fell_ability` (no action spent) | Yell and Howl of Triumph, Strike Fear, Dreadful Spells |
+
+Every declaration's costs are checked together before any is paid, so an attack that cannot
+afford all it asks for is refused whole. Shadow from a Fell Ability is **returned**
+(`FellUse.shadow`, or the payload of a `FELL_ABILITY` event for Thing of Terror) rather than
+rolled, because a Shadow Test is the hero's roll. The riders land on the combatant:
+`Combatant.daunted` (no Hope for the rest of the fight) and `Combatant.unconscious` (out until
+`rouse`). Fear of Fire and Hate Sunlight drain at `begin_round` using `Environment` and
+`Combatant.bears_fire`; a drain is a loss, not a spend, so it does not count against Might.
+Craven's loss lands in `apply_task`, Orc-poison on `AttackOutcome.poison`, and Hideous
+Toughness's immunity to unarmed blows on `AttackOutcome.unaffected_by`. Close-combat attacks
+on a Rearward hero are refused unless Great Leap is bought (p. 96).
+
 Two shapes need real Python because they restructure the damage pipeline:
 
 ```python

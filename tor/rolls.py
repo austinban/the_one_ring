@@ -524,6 +524,8 @@ def build_request(
     target: Any = None,
     extra: Mapping[str, Any] | None = None,
     extra_hooks: Sequence[Hook] = (),
+    favoured_sources: Sequence[str] = (),
+    ill_favoured_sources: Sequence[str] = (),
 ) -> RollRequest:
     """Assemble a request, folding in every effect that modifies the roll.
 
@@ -561,8 +563,9 @@ def build_request(
 
     base_rating = rating if rating is not None else (character.rating(ability) if ability else 0)
 
-    favoured: list[str] = []
-    ill_favoured: list[str] = []
+    # Sources the caller already knows of, such as a Fell Ability the Loremaster paid for.
+    favoured: list[str] = list(favoured_sources)
+    ill_favoured: list[str] = list(ill_favoured_sources)
     effect_dice = 0
     effect_penalty = 0
     no_hope: list[str] = []
