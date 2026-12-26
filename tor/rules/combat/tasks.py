@@ -12,15 +12,16 @@ to ``pending_flags`` when the spec says "next round", and to ``round_flags`` whe
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from tor.dice import Randomness
 from tor.effects.hooks import ActionContribution, Hook
 from tor.errors import RuleViolation, StateError
 from tor.events import Event, EventKind
-from tor.model.ids import AbilityId, CombatantId
+from tor.model.ids import AbilityId, CombatantId, EffectId
 from tor.rolls import RollPurpose, RollResult, attribute_tn, build_request, resolve
 from tor.rules.combat.fell import craven_loss
 from tor.rules.combat.state import (
@@ -159,6 +160,7 @@ def resolve_task(
         scene=ctx.scene,
         environment=state.environment,
         extra={"task": decl.task.value},
+        inspired_by=actor.round_flags.inspired or None,
     )
     roll = resolve(request, rng)
     tier = roll.tier()
@@ -198,7 +200,7 @@ def _check_task_is_legal(
         )
     if decl.task is CombatTask.PROTECT_COMPANION:
         _check_companion(state, actor, decl)
-    if decl.as_secondary and not _convertible_to_secondary(actor, decl, ctx=ctx):
+    if decl.as_secondary and secondary_source(state, actor, decl, ctx=ctx) is None:
         raise RuleViolation(
             f"nothing converts {decl.task.value} to a secondary action for {actor.ref}",
             rule_reference="combat_task_is_a_main_action",
@@ -224,10 +226,21 @@ def _check_companion(state: CombatState, actor: Combatant, decl: TaskDeclaration
         )
 
 
-def _convertible_to_secondary(
-    actor: Combatant, decl: TaskDeclaration, *, ctx: RulesContext
-) -> bool:
-    """``08.10``: a task is a main action unless an effect converts it (``04.3``)."""
+def secondary_source(
+    state: CombatState, actor: Combatant, decl: TaskDeclaration, *, ctx: RulesContext
+) -> tuple[CombatantId, EffectId, Mapping[str, Any]] | None:
+    """``08.10``: a task is a main action unless an effect converts it (``04.3``).
+
+    Returns whose effect converts it, which effect, and its parameters, or ``None``. The
+    parameters may narrow it further (pp. 82-87):
+
+    ``weapons``
+        the hero must carry one of these weapons (Deadly Archery: a Bow, not a Great Bow).
+    ``companion_focus_culture``
+        Protect Companion must shield a hero of this culture who is the actor's Fellowship
+        Focus (Dwarf-friend). The Dwarf may use it to shield the Barding in turn, so the
+        companion's own effects are read too.
+    """
     hook_ctx = ctx.hook_context(
         Hook.SECONDARY_ACTION_OPTIONS,
         actor.actor,
@@ -235,11 +248,58 @@ def _convertible_to_secondary(
         task=decl.task.value,
     )
     for contribution in ctx.bus(actor.ref).collect(Hook.SECONDARY_ACTION_OPTIONS, hook_ctx):
-        if isinstance(contribution, ActionContribution) and (
-            contribution.payload.get("task") == decl.task.value
-        ):
-            return True
-    return False
+        if not isinstance(contribution, ActionContribution):
+            continue
+        if contribution.payload.get("task") != decl.task.value:
+            continue
+        params = _params_of(actor, contribution.source, ctx=ctx)
+        if _secondary_allowed(state, actor, decl, params, focus_holder=actor):
+            return actor.ref, contribution.source, params
+    # Dwarf-friend works both ways: the Barding's Focus may shield the Barding (p. 82).
+    if decl.task is CombatTask.PROTECT_COMPANION and decl.companion is not None:
+        companion = state.combatant(decl.companion)
+        for effect in ctx.bus(companion.ref).effects():
+            params = effect.params
+            if params.get("task") != decl.task.value or not params.get("companion_focus_culture"):
+                continue
+            if params.get("stance") not in (None, actor.stance and actor.stance.value):
+                continue
+            culture = str(getattr(actor.hero, "culture", ""))
+            if culture == str(params["companion_focus_culture"]) and actor.hero.id in getattr(
+                companion.hero, "fellowship_focus", ()
+            ):
+                return companion.ref, effect.id, params
+    return None
+
+
+def _params_of(actor: Combatant, source: EffectId, *, ctx: RulesContext) -> Mapping[str, Any]:
+    for effect in ctx.bus(actor.ref).effects():
+        if effect.id == source:
+            return effect.params
+    return {}
+
+
+def _secondary_allowed(
+    state: CombatState,
+    actor: Combatant,
+    decl: TaskDeclaration,
+    params: Mapping[str, Any],
+    *,
+    focus_holder: Combatant,
+) -> bool:
+    if weapons := params.get("weapons"):
+        carried = {str(w.type_id) for w in actor.hero.gear.weapons}
+        if not carried & {str(w) for w in weapons}:
+            return False
+    if culture := params.get("companion_focus_culture"):
+        if decl.companion is None:
+            return False
+        companion = state.combatant(decl.companion)
+        if not companion.is_hero or str(getattr(companion.hero, "culture", "")) != str(culture):
+            return False
+        if companion.hero.id not in getattr(focus_holder.hero, "fellowship_focus", ()):
+            return False
+    return True
 
 
 def _intimidated(state: CombatState, tier: int, *, ctx: RulesContext) -> tuple[CombatantId, ...]:
@@ -290,14 +350,36 @@ def apply_task(state: CombatState, outcome: TaskOutcome, *, ctx: RulesContext) -
     """
     decl = outcome.declaration
     actor = state.combatant(decl.actor)
+    events: list[Event] = []
     if decl.as_secondary:
+        found = secondary_source(state, actor, decl, ctx=ctx)
         actor.spend_secondary_action()
+        if found is not None:
+            owner, source, params = found
+            # A once-per-combat conversion is spent here (Baruk Khazâd!, Royalty Revealed).
+            hook_ctx = ctx.hook_context(
+                Hook.SECONDARY_ACTION_OPTIONS, actor.actor, task=decl.task.value
+            )
+            ctx.bus(owner).consume(source, hook_ctx)
+            grant = params.get("grant", {})
+            if grant.get("attack_favoured"):
+                actor.round_flags.attack_favoured = str(source)
+            if grant.get("company_inspired_next_round"):
+                for hero in state.active_heroes():
+                    hero.pending_flags.inspired = str(source)
+            if grant:
+                events.append(
+                    Event(
+                        kind=EventKind.COMBAT_TASK_RESOLVED,
+                        actor=decl.actor,
+                        payload={"virtue": str(source), "grant": dict(grant)},
+                    )
+                )
     else:
         actor.spend_main_action()
     if decl.task is CombatTask.RALLY_COMRADES:
         state.rallied_this_round = True
 
-    events: list[Event] = []
     if outcome.succeeded:
         if decl.task is CombatTask.INTIMIDATE_FOE:
             for ref in outcome.affected:

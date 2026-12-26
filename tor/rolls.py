@@ -526,6 +526,7 @@ def build_request(
     extra_hooks: Sequence[Hook] = (),
     favoured_sources: Sequence[str] = (),
     ill_favoured_sources: Sequence[str] = (),
+    inspired_by: str | None = None,
 ) -> RollRequest:
     """Assemble a request, folding in every effect that modifies the roll.
 
@@ -614,7 +615,10 @@ def build_request(
     total_bonus = bonus_dice + effect_dice
     if spend_hope:
         inspiration = _inspiration_source(bus, ctx)
-        total_bonus += INSPIRED_HOPE_DICE if inspiration is not None else HOPE_DICE
+        # The caller may know of an Inspiration the bus does not hold, such as Royalty
+        # Revealed lifting the whole Company for a round (p. 87).
+        inspired = inspiration is not None or bool(inspired_by)
+        total_bonus += INSPIRED_HOPE_DICE if inspired else HOPE_DICE
         if inspiration is not None:
             # A budgeted Inspiration (The Language of Birds, Elbereth Gilthoniel!) is
             # used up once Hope is actually spent with it (04.7).

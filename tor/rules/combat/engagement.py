@@ -97,7 +97,13 @@ def may_engage(
     return len(one.engaged_with) < engagement_limit(one, other, ctx=ctx)
 
 
-def may_take_rearward(state: CombatState, hero: CombatantId, *, override: bool = False) -> bool:
+def may_take_rearward(
+    state: CombatState,
+    hero: CombatantId,
+    *,
+    override: bool = False,
+    companions_needed: int = 0,
+) -> bool:
     """Whether a hero may assume Rearward this round (``08.2.3``).
 
     **Both** conditions must hold: the enemy may not outnumber the Company more than two
@@ -120,7 +126,8 @@ def may_take_rearward(state: CombatState, hero: CombatantId, *, override: bool =
     close_combat = sum(
         1 for c in state.active_heroes() if c.ref != hero and c.stance in CLOSE_STANCES
     )
-    return close_combat >= REARWARD_COMPANIONS * rearward_after
+    # Small Folk asks only one companion in close combat, not two (p. 85).
+    return close_combat >= (companions_needed or REARWARD_COMPANIONS) * rearward_after
 
 
 @dataclass(frozen=True, slots=True)

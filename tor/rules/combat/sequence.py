@@ -226,7 +226,10 @@ def set_stance(
             rule_reference="seized_forward_only",
         )
     if stance is Stance.REARWARD and not may_take_rearward(
-        state, ref, override=rearward_override or _rearward_relaxed(combatant, state, ctx=ctx)
+        state,
+        ref,
+        override=rearward_override,
+        companions_needed=1 if _rearward_relaxed(combatant, state, ctx=ctx) else 0,
     ):
         raise RuleViolation(
             f"{ref} may not take Rearward this round",
@@ -247,19 +250,15 @@ def set_stance(
 
 
 def _rearward_relaxed(combatant: Combatant, state: CombatState, *, ctx: RulesContext) -> bool:
-    """``08.2.3``: at least one Cultural Virtue relaxes the companion requirement to one.
+    """``08.2.3``: Small Folk relaxes the companion requirement to one (p. 85).
 
-    Expressed as a ``STANCE_OPTIONS`` flag rather than a second copy of the arithmetic:
-    the relaxation halves the companions needed, which for the one-hero case is the same
-    as waiving it.
+    Expressed as a ``STANCE_OPTIONS`` flag. Only the companion count is relaxed: the enemy
+    still may not outnumber the Company more than two to one.
     """
     hook_ctx = ctx.hook_context(Hook.STANCE_OPTIONS, combatant.actor, stance=Stance.REARWARD.value)
     for contribution in ctx.bus(combatant.ref).collect(Hook.STANCE_OPTIONS, hook_ctx):
         if isinstance(contribution, FlagContribution) and contribution.flag == "rearward_relaxed":
-            companions = sum(
-                1 for c in state.active_heroes() if c.ref != combatant.ref and c.in_close_combat
-            )
-            return companions >= 1
+            return True
     return False
 
 

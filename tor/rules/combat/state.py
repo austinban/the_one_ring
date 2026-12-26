@@ -210,6 +210,10 @@ class RoundFlags:
     knockback_used: bool = False
     #: Prepare Shot spends itself on one ranged attack (``08.10``).
     prepared_shot: int = 0
+    #: Baruk Khazâd!: the hero's next attack this round is Favoured; names the source.
+    attack_favoured: str = ""
+    #: Royalty Revealed: Inspired on every roll this round; names the source.
+    inspired: str = ""
 
     def clear(self) -> None:
         for name in self.__slots__:

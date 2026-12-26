@@ -277,15 +277,24 @@ def shield_parry(combatant: Combatant, *, ctx: RulesContext, doubled: bool = Fal
 
 
 def hero_parry_score(
-    combatant: Combatant, *, ctx: RulesContext, shield_doubled: bool = False
+    combatant: Combatant,
+    *,
+    ctx: RulesContext,
+    shield_doubled: bool = False,
+    attacker: Combatant | None = None,
 ) -> int:
     """Base Parry plus the shield plus this round's situational modifiers (``08.5``).
 
     This is the number an **adversary** attacking the hero must meet. The hero's STRENGTH
-    TN never enters it.
+    TN never enters it. Given the ``attacker``, the context says whether the hero is
+    engaged with it, for Small Folk's +2 against a bigger creature (p. 85). Every
+    adversary is taken to be bigger than a Hobbit (EC-063).
     """
     hero = combatant.hero
-    hook_ctx = ctx.hook_context(Hook.MODIFY_PARRY, hero)
+    bigger = (
+        attacker is not None and not attacker.is_hero and attacker.ref in combatant.engaged_with
+    )
+    hook_ctx = ctx.hook_context(Hook.MODIFY_PARRY, hero, engaged_with_bigger_creature=bigger)
     base = ctx.bus(combatant.ref).apply_numeric(Hook.MODIFY_PARRY, hook_ctx, hero.parry.base).value
     return max(
         0,
@@ -317,7 +326,7 @@ def attack_target_number(
             + target.adversary.template.parry
         )
     else:
-        base = hero_parry_score(target, ctx=ctx, shield_doubled=shield_doubled)
+        base = hero_parry_score(target, ctx=ctx, shield_doubled=shield_doubled, attacker=attacker)
 
     hook_ctx = ctx.hook_context(Hook.MODIFY_ATTACK_TN, attacker.actor, target=target.actor)
     return max(1, ctx.bus(attacker.ref).apply_numeric(Hook.MODIFY_ATTACK_TN, hook_ctx, base).value)
@@ -484,11 +493,22 @@ def roll_attack(
         scene=ctx.scene,
         environment=state.environment,
         target=target.actor,
-        extra={"ranged": decl.form.ranged, "volley": decl.volley},
+        extra={
+            "ranged": decl.form.ranged,
+            "volley": decl.volley,
+            # Dragon-slayer: Favoured against creatures of Might 2 or more (p. 82).
+            "target_might_2_plus": not target.is_hero and target.adversary.template.might >= 2,
+        },
         extra_hooks=(Hook.MODIFY_ATTACK_TN,),
-        favoured_sources=[str(o.source) for o in bought if o.grant.get("favoured")],
+        favoured_sources=[
+            *(str(o.source) for o in bought if o.grant.get("favoured")),
+            *([flags.attack_favoured] if flags.attack_favoured else []),
+        ],
         ill_favoured_sources=[str(o.source) for o in against if o.grant.get("ill_favoured")],
+        inspired_by=flags.inspired or None,
     )
+    # Baruk Khazâd! makes one attack Favoured, not every attack of the round (p. 83).
+    flags.attack_favoured = ""
     roll = resolve(request, rng)
     loss = _damage_rating(attacker, decl.form, ctx=ctx) if roll.succeeded else 0
     return AttackRoll(
@@ -623,6 +643,8 @@ class WoundOutcome:
     slain: bool = False
     roll: RollResult | None = None
     cancelled_by: EffectId | None = None
+    #: High Destiny turned a deadly Wound into a survivable one (p. 82).
+    saved_by: EffectId | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1104,6 +1126,8 @@ def _wound(
         return WoundOutcome(slain=creature.wounds_taken + 1 >= creature.template.might)
 
     if target.hero.conditions.wounded:
+        if (saved := _destiny(target, ctx=ctx)) is not None:
+            return WoundOutcome(saved_by=saved)
         return WoundOutcome(dying=True)
 
     if table is None:
@@ -1135,12 +1159,28 @@ def _wound(
         favoured=tuple(favoured),
         ill_favoured=tuple(ill_favoured),
     )
+    saved = _destiny(target, ctx=ctx) if rolled.dying else None
     return WoundOutcome(
         severity=WoundSeverity(rolled.severity),
         injury_days=rolled.injury_days,
-        dying=rolled.dying,
+        dying=rolled.dying and saved is None,
         roll=rolled.roll,
+        saved_by=saved,
     )
+
+
+def _destiny(target: Combatant, *, ctx: RulesContext) -> EffectId | None:
+    """High Destiny: the first deadly Wound leaves the hero Wounded but alive (p. 82).
+
+    Read as a ``deadly_wound_saved`` flag on ``WOUND_INTERCEPT``. It is spent once, which
+    the caller records: the table swaps the flag for the +1 maximum Hope it leaves behind.
+    """
+    hook_ctx = ctx.hook_context(Hook.WOUND_INTERCEPT, target.actor)
+    for contribution in ctx.bus(target.ref).collect(Hook.WOUND_INTERCEPT, hook_ctx):
+        if isinstance(contribution, FlagContribution) and contribution.flag == "deadly_wound_saved":
+            ctx.consume(target.ref, [contribution], hook_ctx)
+            return contribution.source
+    return None
 
 
 def _intercept_damage(
@@ -1306,6 +1346,15 @@ def _apply_wound(
         "severity": None if wound.severity is None else str(wound.severity),
         "slain": wound.slain,
     }
+    if target.is_hero and wound.saved_by is not None and target.hero.conditions.wounded:
+        # Already Wounded and saved from the second: nothing more is written (p. 82).
+        return [
+            Event(
+                kind=EventKind.WOUND_CANCELLED,
+                actor=target.ref,
+                payload={"by": str(wound.saved_by), "saved": True},
+            )
+        ]
     if target.is_hero:
         # 08.8's escalation — a second Wound, and a Grievous first one, both end Dying with
         # Endurance at zero — belongs to injury, which 01.1 makes the shared home for
