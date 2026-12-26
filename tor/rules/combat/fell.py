@@ -315,3 +315,89 @@ def rouse(state: CombatState, ref: CombatantId) -> None:
     if not combatant.unconscious:
         raise RuleViolation(f"{ref} is not unconscious", rule_reference="rouse_unconscious")
     combatant.unconscious = False
+
+
+# -- Dull-witted (p. 151) -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class SpecialTask:
+    """A task a creature's own Fell Ability opens to heroes, such as outwitting a Troll."""
+
+    source: EffectId
+    task: str
+    ability: str
+    stance: str
+    drain: int
+    per_icon: int
+
+
+def special_tasks(foe: Combatant, ctx: RulesContext) -> list[SpecialTask]:
+    """The special tasks ``foe`` invites (``STANCE_OPTIONS`` ``special_task``)."""
+    hook_ctx = ctx.hook_context(Hook.STANCE_OPTIONS, foe.actor)
+    found: list[SpecialTask] = []
+    for c in ctx.bus(foe.ref).collect(Hook.STANCE_OPTIONS, hook_ctx):
+        if isinstance(c, ActionContribution) and c.action == "special_task":
+            p = c.payload
+            found.append(
+                SpecialTask(
+                    source=EffectId(str(c.source)),
+                    task=str(p.get("task", "")),
+                    ability=str(p.get("ability", "")),
+                    stance=str(p.get("stance", "")),
+                    drain=int(p.get("drain_drive", 0)),
+                    per_icon=int(p.get("per_icon", 0)),
+                )
+            )
+    return found
+
+
+def check_special_task(
+    state: CombatState, hero_ref: CombatantId, foe_ref: CombatantId, ctx: RulesContext
+) -> SpecialTask:
+    """The hero may attempt the foe's special task now: their main action, in its stance."""
+    hero, foe = state.combatant(hero_ref), state.combatant(foe_ref)
+    if not hero.is_hero or not foe.active or foe.is_hero:
+        raise RuleViolation(
+            "a hero attempts this against an adversary still in the fight",
+            rule_reference="special_task_target",
+        )
+    tasks = special_tasks(foe, ctx)
+    if not tasks:
+        raise RuleViolation(
+            f"{foe_ref} invites no special task", rule_reference="special_task_none"
+        )
+    task = tasks[0]
+    if hero.stance is None or hero.stance.value != task.stance:
+        raise RuleViolation(
+            f"this task is attempted from a {task.stance} stance",
+            rule_reference="special_task_stance",
+        )
+    if hero.main_action_used:
+        raise RuleViolation("the hero has already acted this round", rule_reference="main_action")
+    return task
+
+
+def resolve_special_task(
+    state: CombatState,
+    hero_ref: CombatantId,
+    foe_ref: CombatantId,
+    task: SpecialTask,
+    *,
+    succeeded: bool,
+    icons: int,
+) -> list[Event]:
+    """Apply the outcome of the hero's roll: on a success the creature loses drive."""
+    hero, foe = state.combatant(hero_ref), state.combatant(foe_ref)
+    hero.spend_main_action()
+    if not succeeded:
+        return []
+    amount = task.drain + task.per_icon * icons
+    lost = foe.adversary.lose_drive(amount)
+    return [
+        Event(
+            kind=EventKind.FELL_ABILITY,
+            actor=foe_ref,
+            payload={"actor": str(foe_ref), "ability": str(task.source), "drained": lost},
+        )
+    ]

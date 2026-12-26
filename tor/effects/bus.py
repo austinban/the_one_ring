@@ -309,6 +309,16 @@ class EffectBus:
     def uses(self, effect_id: EffectId, scope: UsageScope) -> int:
         return self._usage.get((effect_id, scope), 0)
 
+    def usage_counts(self, scopes: Iterable[UsageScope]) -> dict[tuple[EffectId, UsageScope], int]:
+        """Every use counted in ``scopes``, for a session layer that saves them (``17.4``)."""
+        wanted = set(scopes)
+        return {key: n for key, n in self._usage.items() if key[1] in wanted and n}
+
+    def restore_usage(self, counts: Mapping[tuple[EffectId, UsageScope], int]) -> None:
+        """Put back counts saved by :meth:`usage_counts`; never lowers a count already made."""
+        for key, n in counts.items():
+            self._usage[key] = max(self._usage.get(key, 0), int(n))
+
     def reset_scope(self, scope: UsageScope) -> None:
         """Clear the budgets for one scope. Called from the session layer's boundaries."""
         self._usage = {key: n for key, n in self._usage.items() if key[1] is not scope}

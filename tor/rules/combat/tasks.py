@@ -99,6 +99,9 @@ class TaskDeclaration:
     penalty_dice: int = 0
     #: ``08.10``: an effect may convert a task to a secondary action.
     as_secondary: bool = False
+    #: Spend Hope for a magical success, where an effect allows it on the task's Skill
+    #: (``02.6``); it gets past Heartless (p. 154).
+    magical: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +155,8 @@ def resolve_task(
             short_campaign=ctx.short_campaign,
         ),
         purpose=RollPurpose.COMBAT_TASK,
-        spend_hope=decl.spend_hope,
+        spend_hope=decl.spend_hope or decl.magical,
+        magical_success=decl.magical,
         bonus_dice=decl.bonus_dice,
         penalty_dice=decl.penalty_dice,
         weary=hero.conditions.weary or actor.round_flags.weary,
@@ -166,7 +170,10 @@ def resolve_task(
     tier = roll.tier()
     if decl.task is CombatTask.INTIMIDATE_FOE:
         return TaskOutcome(
-            declaration=decl, roll=roll, tier=tier, affected=_intimidated(state, tier, ctx=ctx)
+            declaration=decl,
+            roll=roll,
+            tier=tier,
+            affected=_intimidated(state, tier, ctx=ctx, magical=roll.request.magical_success),
         )
     if decl.task is CombatTask.RALLY_COMRADES:
         return TaskOutcome(
@@ -302,7 +309,9 @@ def _secondary_allowed(
     return True
 
 
-def _intimidated(state: CombatState, tier: int, *, ctx: RulesContext) -> tuple[CombatantId, ...]:
+def _intimidated(
+    state: CombatState, tier: int, *, ctx: RulesContext, magical: bool = False
+) -> tuple[CombatantId, ...]:
     """Which adversaries Intimidate Foe reaches (``08.10``).
 
     Some creatures are immune unless a magical success is obtained, and some lose a drive
@@ -316,19 +325,24 @@ def _intimidated(state: CombatState, tier: int, *, ctx: RulesContext) -> tuple[C
     for foe in state.active_adversaries():
         if reach is not None and foe.adversary.template.might > reach:
             continue
-        if _immune_to_task(foe, CombatTask.INTIMIDATE_FOE, ctx=ctx):
+        if _immune_to_task(foe, CombatTask.INTIMIDATE_FOE, ctx=ctx, magical=magical):
             continue
         affected.append(foe.ref)
     return tuple(affected)
 
 
-def _immune_to_task(foe: Combatant, task: CombatTask, *, ctx: RulesContext) -> bool:
+def _immune_to_task(
+    foe: Combatant, task: CombatTask, *, ctx: RulesContext, magical: bool = False
+) -> bool:
+    """Heartless (p. 154): immune to Intimidate Foe "unless a Magical success is obtained"."""
     hook_ctx = ctx.hook_context(Hook.STANCE_OPTIONS, foe.actor, task=task.value)
     for contribution in ctx.bus(foe.ref).collect(Hook.STANCE_OPTIONS, hook_ctx):
         if isinstance(contribution, ActionContribution) and (
             contribution.action == "immune_to_task"
             and contribution.payload.get("task") == task.value
         ):
+            if magical and contribution.payload.get("unless") == "magical_success":
+                continue
             return True
     return False
 

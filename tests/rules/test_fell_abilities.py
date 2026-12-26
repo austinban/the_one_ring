@@ -388,3 +388,102 @@ class TestCraven:
         events = apply_task(f.state, outcome, ctx=f.ctx)
         assert foe.total_drive == before - 1
         assert any(e.payload.get("ability") == "craven" for e in events)
+
+
+class TestHeartless:
+    def _setup(self, fight):
+        f, hero, foe = duel(fight, template=MINION, stance=Stance.FORWARD)
+        give(
+            f,
+            foe.instance_id,
+            "heartless",
+            "offer_action",
+            {
+                "hook": "STANCE_OPTIONS",
+                "action": "immune_to_task",
+                "payload": {"task": "intimidate_foe", "unless": "magical_success"},
+            },
+        )
+        return f, hero, foe
+
+    def test_an_ordinary_intimidation_does_not_reach_it(self, fight) -> None:
+        from tor.rules.combat import resolve_task
+
+        f, hero, foe = self._setup(fight)
+        rng = ScriptedRandomness(feats=[10], successes=[6] * 10)
+        decl = TaskDeclaration(actor=hero.id, task=CombatTask.INTIMIDATE_FOE)
+        outcome = resolve_task(f.state, decl, ctx=f.ctx, rng=rng)
+        assert outcome.succeeded and foe.instance_id not in outcome.affected
+
+    def test_a_magical_success_does(self, fight) -> None:
+        from tor.rules.combat import resolve_task
+
+        f, hero, foe = self._setup(fight)
+        give(
+            f,
+            hero.id,
+            "awe_blessing",
+            "enable_magical_success",
+            {"abilities": ["awe"]},
+        )
+        hero.hope = 5
+        rng = ScriptedRandomness(feats=[], successes=[6] * 10)
+        decl = TaskDeclaration(actor=hero.id, task=CombatTask.INTIMIDATE_FOE, magical=True)
+        outcome = resolve_task(f.state, decl, ctx=f.ctx, rng=rng)
+        assert outcome.roll.request.magical_success
+        assert foe.instance_id in outcome.affected
+
+    def test_no_magical_success_without_something_that_allows_it(self, fight) -> None:
+        from tor.rules.combat import resolve_task
+
+        f, hero, _ = self._setup(fight)
+        hero.hope = 5
+        decl = TaskDeclaration(actor=hero.id, task=CombatTask.INTIMIDATE_FOE, magical=True)
+        with pytest.raises(RuleViolation):
+            resolve_task(
+                f.state, decl, ctx=f.ctx, rng=ScriptedRandomness(feats=[10], successes=[6] * 10)
+            )
+
+
+class TestDullWitted:
+    def _setup(self, fight, stance=Stance.FORWARD):
+        f, hero, foe = duel(fight, template=MINION, stance=stance)
+        give(
+            f,
+            foe.instance_id,
+            "dull_witted",
+            "offer_action",
+            {
+                "hook": "STANCE_OPTIONS",
+                "action": "special_task",
+                "payload": {
+                    "task": "outwit_troll",
+                    "stance": "forward",
+                    "ability": "riddle",
+                    "drain_drive": 1,
+                    "per_icon": 1,
+                },
+            },
+        )
+        return f, hero, foe
+
+    def test_a_success_drains_one_plus_one_per_icon(self, fight) -> None:
+        from tor.rules.combat.fell import check_special_task, resolve_special_task
+
+        f, hero, foe = self._setup(fight)
+        before = foe.total_drive
+        task = check_special_task(f.state, hero.id, foe.instance_id, f.ctx)
+        assert task.ability == "riddle"
+        events = resolve_special_task(
+            f.state, hero.id, foe.instance_id, task, succeeded=True, icons=1
+        )
+        assert foe.total_drive == max(0, before - 2)
+        assert events[0].payload["drained"] == before - foe.total_drive
+        assert f.state.combatant(hero.id).main_action_used
+
+    def test_only_from_a_forward_stance(self, fight) -> None:
+        from tor.rules.combat.fell import check_special_task
+
+        f, hero, foe = self._setup(fight, stance=Stance.OPEN)
+        with pytest.raises(RuleViolation):
+            check_special_task(f.state, hero.id, foe.instance_id, f.ctx)
